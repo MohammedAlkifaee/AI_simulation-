@@ -1,0 +1,50 @@
+{
+  "video": "/Users/macbookshop/Desktop/AI project/agent/demo_recording/page@ccc4d95649affd2c7db46ed8551207e4.webm",
+  "seconds": 146.638,
+  "chapters": [
+    {
+      "name": "Title",
+      "seconds": 0
+    },
+    {
+      "name": "Run command",
+      "seconds": 5.5
+    },
+    {
+      "name": "Game and algorithms",
+      "seconds": 12
+    },
+    {
+      "name": "Drive Arad to Sibiu",
+      "seconds": 25.7
+    },
+    {
+      "name": "Sibiu live update",
+      "seconds": 40.3
+    },
+    {
+      "name": "Drive Sibiu to Fagaras",
+      "seconds": 48.9
+    },
+    {
+      "name": "Drive Fagaras to Bucharest",
+      "seconds": 65.2
+    },
+    {
+      "name": "Destination reached",
+      "seconds": 86.7
+    },
+    {
+      "name": "Change goal without reset",
+      "seconds": 92.4
+    },
+    {
+      "name": "Grid environment",
+      "seconds": 102.6
+    },
+    {
+      "name": "End card",
+      "seconds": 121.4
+    }
+  ]
+}

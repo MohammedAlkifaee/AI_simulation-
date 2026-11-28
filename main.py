@@ -5,12 +5,13 @@ Main Entry Point for the AI Lecture Project:
     "Simple Problem-Solving Agent (Slide 19 - Russell & Norvig AIMA Chapter 3)"
 
 Usage:
-    python3 main.py          # Prints console trace AND launches interactive Map & Pseudocode GUI
+    python3 main.py          # Launches the 3D cockpit driving game in your browser
+    python3 main.py --classic # Original Map & Pseudocode GUI
     python3 main.py --cli    # Runs step-by-step console trace only (no GUI)
 """
 
 import argparse
-from environment import create_romania_environment, create_grid_environment
+from environment import create_romania_environment, create_grid_environment, create_kufa_environment
 from agent import SimpleProblemSolvingAgent
 
 
@@ -24,11 +25,10 @@ def run_cli_demonstration(
     Demonstrates the exact execution of `SIMPLE-PROBLEM-SOLVING-AGENT(percept)`
     in the terminal with step-by-step inspection of static variables and map movement.
     """
-    env = (
-        create_romania_environment()
-        if env_type.lower() == "romania"
-        else create_grid_environment()
-    )
+    env = {
+        "romania": create_romania_environment,
+        "kufa": create_kufa_environment,
+    }.get(env_type.lower(), create_grid_environment)()
     if start not in env.nodes:
         start = env.default_start
     if goal not in env.nodes:
@@ -111,18 +111,21 @@ def run_cli_demonstration(
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Simple Problem-Solving Agent (Slide 19) with Map & Step Visualization"
+        description="Simple Problem-Solving Agent with a 3D driving game and classic teaching modes"
     )
     parser.add_argument(
         "--cli",
         action="store_true",
         help="Run in command-line trace mode only without opening the Tkinter GUI window.",
     )
+    parser.add_argument("--classic", action="store_true", help="Open the original Tkinter teaching visualizer.")
+    parser.add_argument("--port", type=int, default=8765, help="Local driving server port (default: 8765).")
+    parser.add_argument("--no-browser", action="store_true", help="Start the driving server without opening a browser.")
     parser.add_argument(
         "--env",
         default="romania",
-        choices=["romania", "grid"],
-        help="Environment map to use in CLI mode (romania or grid).",
+        choices=["romania", "grid", "kufa"],
+        help="Environment map to use (romania, grid, or the University of Kufa campus).",
     )
     parser.add_argument("--start", default="Arad", help="Initial state name.")
     parser.add_argument("--goal", default="Bucharest", help="Target goal state name.")
@@ -134,7 +137,12 @@ def main():
     )
     args = parser.parse_args()
 
-    # Always print the clean CLI trace to terminal first so the user can see the output
+    if not args.cli and not args.classic:
+        from driving_server import launch_driving
+        launch_driving(args.env, args.start, args.goal, args.algo, args.port, not args.no_browser)
+        return
+
+    # Preserve the lecture trace for the CLI and classic teaching modes.
     run_cli_demonstration(
         env_type=args.env,
         start=args.start,

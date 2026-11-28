@@ -1,0 +1,151 @@
+import * as THREE from './vendor/three.module.min.js';
+import { seededRandom } from './world-layout.mjs';
+
+export function canvasTexture(width, height, draw) {
+  const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+  draw(canvas.getContext('2d'), width, height);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function surface(kind) {
+  const random = seededRandom(43);
+  return canvasTexture(512, 512, (ctx, w, h) => {
+    const base = { asphalt: '#343a3e', grass: '#66794d', stone: '#c9c5b7', brick: '#b6a084', plaster: '#dedbd0', roof: '#815445' }[kind];
+    ctx.fillStyle = base; ctx.fillRect(0, 0, w, h);
+    const count = kind === 'grass' ? 32000 : 18000;
+    for (let i = 0; i < count; i++) {
+      ctx.fillStyle = random() > .5 ? `rgba(255,255,235,${random() * .1})` : `rgba(15,20,15,${random() * .13})`;
+      ctx.fillRect(random() * w, random() * h, 1 + random() * 3, kind === 'grass' ? 2 + random() * 6 : 1 + random() * 2);
+    }
+    if (kind === 'brick' || kind === 'roof' || kind === 'stone') {
+      const row = kind === 'brick' ? 32 : kind === 'roof' ? 52 : 128;
+      const col = kind === 'brick' ? 100 : kind === 'roof' ? 42 : 128;
+      ctx.lineWidth = kind === 'stone' ? 2 : 3;
+      ctx.strokeStyle = kind === 'brick' ? '#c9bc9e' : kind === 'roof' ? '#623e35' : '#9e9f95';
+      for (let y = 0, i = 0; y <= h; y += row, i++) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+        for (let x = -(i % 2) * col / 2; x < w; x += col) {
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + row); ctx.stroke();
+        }
+      }
+    }
+    if (kind === 'asphalt') {
+      ctx.strokeStyle = '#222a2d30'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(0, 170); ctx.lineTo(170, 186); ctx.lineTo(250, 176); ctx.lineTo(512, 202); ctx.stroke();
+    }
+  });
+}
+
+// Project repeating materials in world coordinates: bricks and paving keep their
+// physical scale on differently sized, rotated, and instanced buildings.
+export function tiledMaterial(texture, tileSize, options = {}) {
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  const material = new THREE.MeshStandardMaterial({ map: texture, roughness: .9, ...options });
+  material.onBeforeCompile = shader => {
+    shader.uniforms.worldTileSize = { value: tileSize };
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 texturePosition; varying vec3 textureNormal;');
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec4 textureVertex = vec4(transformed, 1.0);
+      vec3 textureLocalNormal = normal;
+      #ifdef USE_INSTANCING
+        textureVertex = instanceMatrix * textureVertex;
+        textureLocalNormal = mat3(instanceMatrix) * textureLocalNormal;
+      #endif
+      texturePosition = (modelMatrix * textureVertex).xyz;
+      textureNormal = normalize(mat3(modelMatrix) * textureLocalNormal);
+    `);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 texturePosition; varying vec3 textureNormal; uniform float worldTileSize;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+      vec3 axis = abs(normalize(textureNormal));
+      vec2 surfaceUV = axis.y > .65 ? texturePosition.xz : (axis.x > axis.z ? texturePosition.zy : texturePosition.xy);
+      diffuseColor *= texture2D(map, surfaceUV / worldTileSize);
+    `);
+  };
+  material.customProgramCacheKey = () => 'world-surface-v1';
+  material.userData.persistent = true;
+  return material;
+}
+
+export function createMaterials(renderer) {
+  const std = (color, other = {}) => {
+    const m = new THREE.MeshStandardMaterial({ color, roughness: .75, ...other }); m.userData.persistent = true; return m;
+  };
+  const mats = {
+    asphalt: tiledMaterial(surface('asphalt'), 7),
+    grass: tiledMaterial(surface('grass'), 8),
+    terrainGrass: tiledMaterial(surface('grass'), 8, { vertexColors: true }),
+    paving: tiledMaterial(surface('stone'), 6),
+    brick: tiledMaterial(surface('brick'), 5),
+    plaster: tiledMaterial(surface('plaster'), 5),
+    roof: tiledMaterial(surface('roof'), 5),
+    concrete: std('#aeb3ad'), stone: std('#eee6d2'), darkStone: std('#595f5b'),
+    metal: std('#3f4a4e', { metalness: .75, roughness: .32 }),
+    frame: std('#c5c4ae', { metalness: .55, roughness: .4 }),
+    gold: std('#bd9853', { metalness: .72, roughness: .3 }),
+    glass: std('#426c83', { metalness: .78, roughness: .18, envMapIntensity: 1.5 }),
+    blueGlass: std('#194d78', { metalness: .62, roughness: .14, envMapIntensity: 1.6 }),
+    darkGlass: std('#203942', { metalness: .65, roughness: .24 }),
+    white: std('#e9e6d5'), yellow: std('#e2bd65'), green: std('#234b37'),
+    leaves: std('#c0c7ab'), trunk: std('#655039'), hedge: std('#385a33'),
+    red: std('#8e4034'), flowers: std('#c48172'), lamp: std('#ffdf9c', { emissive: '#ffcf7e', emissiveIntensity: 1 }),
+    water: std('#477e87', { metalness: .4, roughness: .14 }),
+    facade: ['#f0dfbf', '#c9b6a0', '#bfc7c3', '#dec5ac', '#b8bec0'].map(color => std(color)),
+  };
+  const env = canvasTexture(1024, 512, (ctx, w, h) => {
+    const gradient = ctx.createLinearGradient(0, 0, 0, h);
+    gradient.addColorStop(0, '#4b7ba4'); gradient.addColorStop(.42, '#bed2df'); gradient.addColorStop(.52, '#e3e6da'); gradient.addColorStop(1, '#485443');
+    ctx.fillStyle = gradient; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#fdf4da'; ctx.fillRect(660, 120, 38, 70);
+    for (let x = 0; x < w; x += 70) { ctx.fillStyle = '#535e5960'; ctx.fillRect(x, 265, 42, 90 + (x % 50)); }
+  });
+  env.mapping = THREE.EquirectangularReflectionMapping;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  mats.environment = pmrem.fromEquirectangular(env);
+  pmrem.dispose(); env.dispose();
+  return mats;
+}
+
+export class MeshBatch {
+  constructor(group, material, geometry = new THREE.BoxGeometry(1, 1, 1)) {
+    this.group = group; this.material = material; this.geometry = geometry; this.items = [];
+  }
+  add(x, y, z, sx, sy, sz, yaw = 0, color) {
+    this.items.push({ x, y, z, sx, sy, sz, yaw, color });
+  }
+  flush(castShadow = true) {
+    if (!this.items.length) { this.geometry.dispose(); return null; }
+    const mesh = new THREE.InstancedMesh(this.geometry, this.material, this.items.length);
+    const dummy = new THREE.Object3D();
+    this.items.forEach((item, i) => {
+      dummy.position.set(item.x, item.y, item.z); dummy.scale.set(item.sx, item.sy, item.sz); dummy.rotation.set(0, item.yaw, 0); dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      if (item.color) mesh.setColorAt(i, new THREE.Color(item.color));
+    });
+    mesh.castShadow = castShadow; mesh.receiveShadow = true;
+    mesh.computeBoundingSphere(); this.group.add(mesh);
+    return mesh;
+  }
+}
+
+export function box(group, material, x, y, z, width, height, depth, cast = true) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+  mesh.position.set(x, y, z); mesh.castShadow = cast; mesh.receiveShadow = true; group.add(mesh); return mesh;
+}
+
+export function signTexture(lines, { color = '#f1e9ce', background = '#1c3a35', width = 1024, height = 256 } = {}) {
+  return canvasTexture(width, height, (ctx, w, h) => {
+    ctx.fillStyle = background; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#bda469'; ctx.lineWidth = 8; ctx.strokeRect(9, 9, w - 18, h - 18);
+    ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    lines.forEach((line, i) => { ctx.font = `${i === 0 ? 600 : 400} ${h / (lines.length + 1) * .95}px Arial, sans-serif`; ctx.fillText(line, w / 2, (i + 1) * h / (lines.length + 1), w * .90); });
+  });
+}
+
+export function plaque(group, texture, x, y, z, width, height) {
+  const material = new THREE.MeshStandardMaterial({ map: texture, roughness: .55, metalness: .1 });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
+  mesh.position.set(x, y, z); group.add(mesh); return mesh;
+}

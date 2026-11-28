@@ -1,0 +1,58 @@
+;FFMETADATA1
+title=Route Lab 3D - English Demonstration
+comment=Actual application recording with English on-screen explanations.
+[CHAPTER]
+TIMEBASE=1/1000
+START=0
+END=5500
+title=Title
+[CHAPTER]
+TIMEBASE=1/1000
+START=5500
+END=12000
+title=Run command
+[CHAPTER]
+TIMEBASE=1/1000
+START=12000
+END=25700
+title=Game and algorithms
+[CHAPTER]
+TIMEBASE=1/1000
+START=25700
+END=40300
+title=Drive Arad to Sibiu
+[CHAPTER]
+TIMEBASE=1/1000
+START=40300
+END=48900
+title=Sibiu live update
+[CHAPTER]
+TIMEBASE=1/1000
+START=48900
+END=65200
+title=Drive Sibiu to Fagaras
+[CHAPTER]
+TIMEBASE=1/1000
+START=65200
+END=86700
+title=Drive Fagaras to Bucharest
+[CHAPTER]
+TIMEBASE=1/1000
+START=86700
+END=92400
+title=Destination reached
+[CHAPTER]
+TIMEBASE=1/1000
+START=92400
+END=102600
+title=Change goal without reset
+[CHAPTER]
+TIMEBASE=1/1000
+START=102600
+END=121400
+title=Grid environment
+[CHAPTER]
+TIMEBASE=1/1000
+START=121400
+END=127320
+title=End card

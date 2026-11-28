@@ -1,5 +1,9 @@
 import * as THREE from './vendor/three.module.min.js';
-import { seededRandom } from './world-layout.mjs';
+
+/** Deterministic pseudo-random numbers, so the campus is identical on every load. */
+export function seededRandom(seed = 51) {
+  return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+}
 
 export function canvasTexture(width, height, draw) {
   const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
@@ -94,12 +98,19 @@ export function createMaterials(renderer) {
     water: std('#477e87', { metalness: .4, roughness: .14 }),
     facade: ['#f0dfbf', '#c9b6a0', '#bfc7c3', '#dec5ac', '#b8bec0'].map(color => std(color)),
   };
+  // Reflection environment: Najaf's dusty sky, the afternoon sun, a soft band of
+  // low buildings on the horizon and sun-bleached sand below.
   const env = canvasTexture(1024, 512, (ctx, w, h) => {
     const gradient = ctx.createLinearGradient(0, 0, 0, h);
-    gradient.addColorStop(0, '#4b7ba4'); gradient.addColorStop(.42, '#bed2df'); gradient.addColorStop(.52, '#e3e6da'); gradient.addColorStop(1, '#485443');
+    gradient.addColorStop(0, '#5f8fbe'); gradient.addColorStop(.3, '#a9c3d6'); gradient.addColorStop(.47, '#dcd8cb');
+    gradient.addColorStop(.5, '#c9b998'); gradient.addColorStop(.62, '#b39c75'); gradient.addColorStop(1, '#8a7656');
     ctx.fillStyle = gradient; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#fdf4da'; ctx.fillRect(660, 120, 38, 70);
-    for (let x = 0; x < w; x += 70) { ctx.fillStyle = '#535e5960'; ctx.fillRect(x, 265, 42, 90 + (x % 50)); }
+    const sun = ctx.createRadialGradient(w * .62, h * .2, 2, w * .62, h * .2, 70);
+    sun.addColorStop(0, '#fffaf0'); sun.addColorStop(.2, '#fff3d8cc'); sun.addColorStop(1, '#fff3d800');
+    ctx.fillStyle = sun; ctx.fillRect(0, 0, w, h);
+    const skyline = ctx.createLinearGradient(0, h / 2 - 14, 0, h / 2);
+    skyline.addColorStop(0, 'rgba(196,184,158,0)'); skyline.addColorStop(1, 'rgba(196,184,158,.9)');
+    ctx.fillStyle = skyline; ctx.fillRect(0, h / 2 - 14, w, 14);
   });
   env.mapping = THREE.EquirectangularReflectionMapping;
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -117,18 +128,35 @@ export class MeshBatch {
   }
   flush(castShadow = true) {
     if (!this.items.length) { this.geometry.dispose(); return null; }
-    const mesh = new THREE.InstancedMesh(this.geometry, this.material, this.items.length);
+    // Campus-wide batches are split into spatial chunks so off-screen areas
+    // (and shadow casters outside the sun's view) are culled.
+    const xs = this.items.map(i => i.x), zs = this.items.map(i => i.z);
+    const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
+    const buckets = new Map();
+    for (const item of this.items) {
+      const key = span > CHUNK_SPAN ? `${Math.floor(item.x / CHUNK)}:${Math.floor(item.z / CHUNK)}` : '0';
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(item);
+    }
     const dummy = new THREE.Object3D();
-    this.items.forEach((item, i) => {
-      dummy.position.set(item.x, item.y, item.z); dummy.scale.set(item.sx, item.sy, item.sz); dummy.rotation.set(0, item.yaw, 0); dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-      if (item.color) mesh.setColorAt(i, new THREE.Color(item.color));
-    });
-    mesh.castShadow = castShadow; mesh.receiveShadow = true;
-    mesh.computeBoundingSphere(); this.group.add(mesh);
-    return mesh;
+    let first = null;
+    for (const items of buckets.values()) {
+      const mesh = new THREE.InstancedMesh(this.geometry, this.material, items.length);
+      items.forEach((item, i) => {
+        dummy.position.set(item.x, item.y, item.z); dummy.scale.set(item.sx, item.sy, item.sz); dummy.rotation.set(0, item.yaw, 0); dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+        if (item.color) mesh.setColorAt(i, new THREE.Color(item.color));
+      });
+      mesh.castShadow = castShadow; mesh.receiveShadow = true;
+      mesh.computeBoundingSphere(); this.group.add(mesh);
+      first ||= mesh;
+    }
+    return first;
   }
 }
+
+/** Chunk size and the extent above which batches are split, metres. */
+export const CHUNK = 320, CHUNK_SPAN = 480;
 
 export function box(group, material, x, y, z, width, height, depth, cast = true) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);

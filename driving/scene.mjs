@@ -1,40 +1,41 @@
 import * as THREE from './vendor/three.module.min.js';
-import { distance, worldGeometry, JUNCTION_RADIUS } from './physics.mjs';
-import { districtPlan, seededRandom, clearance } from './world-layout.mjs';
-import { createMaterials, MeshBatch, signTexture } from './materials.mjs';
-import { buildDistrict } from './architecture.mjs';
-import { CollisionWorld } from './walker.mjs';
+import { distance, worldGeometry } from './physics.mjs';
+import { createMaterials, signTexture } from './materials.mjs';
 import { createCar, createPerson, updateCar, updatePerson } from './actors.mjs';
 import { createCampusMaterials } from './campus-materials.mjs';
 import { buildKufaCampus } from './kufa-campus.mjs';
+import { CampusLife } from './campus-life.mjs';
 
 export class DrivingScene {
   constructor(canvas) {
     this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    // AgX keeps the sand, brick and sky closer to their real colours than ACES.
+    this.renderer.toneMapping = THREE.AgXToneMapping;
+    this.renderer.toneMappingExposure = 1.1;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.scene = new THREE.Scene();
-    this.atmosphere = new THREE.Fog('#b7c8ce', 380, 1600);
-    this.desertHaze = new THREE.Fog('#d9d3c2', 450, 2300);
-    this.scene.fog = this.atmosphere;
-    this.camera = new THREE.PerspectiveCamera(68, 1, .1, 3200);
-    this.followCamera = new THREE.PerspectiveCamera(60, 1, .1, 3600);
+    this.desertHaze = new THREE.Fog('#d6d0bf', 260, 1350);
+    this.scene.fog = this.desertHaze;
+    this.camera = new THREE.PerspectiveCamera(68, 1, .1, 1500);
+    this.followCamera = new THREE.PerspectiveCamera(60, 1, .1, 1500);
     this.inspectionCamera = new THREE.PerspectiveCamera(50, 1, 1, 5200);
-    this.hemisphere = new THREE.HemisphereLight('#d9e7f4', '#43503b', 1.65);
+    // Sky light from above, warm bounce from the sand below.
+    this.hemisphere = new THREE.HemisphereLight('#cfe0ef', '#a48a63', 1.05);
     this.scene.add(this.hemisphere);
-    this.sun = new THREE.DirectionalLight('#fff1d9', 2.8);
+    // Najaf is at 32° N: the afternoon sun stands high in the south-west.
+    this.sunOffset = new THREE.Vector3(-95, 165, 125);
+    this.sun = new THREE.DirectionalLight('#fff0d6', 3.4);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(this.sun.shadow.camera, { left: -160, right: 160, top: 160, bottom: -160, near: 1, far: 650 });
-    this.sun.shadow.bias = -.00015;
-    this.sun.shadow.normalBias = .16;
-    this.sun.shadow.radius = 2;
+    Object.assign(this.sun.shadow.camera, { left: -120, right: 120, top: 120, bottom: -120, near: 1, far: 600 });
+    this.sun.shadow.bias = -.0002;
+    this.sun.shadow.normalBias = .12;
+    this.sun.shadow.radius = 3;
     this.scene.add(this.sun, this.sun.target);
     this.shadowCenter = new THREE.Vector3(10000, 0, 0);
     this.materials = createMaterials(this.renderer);
@@ -83,7 +84,7 @@ export class DrivingScene {
         return;
       }
       event.preventDefault();
-      const [min, max] = this.mode === 'campus' ? [40, 420] : [180, this.realScale ? 4200 : 2300];
+      const [min, max] = this.mode === 'campus' ? [40, 420] : [180, 4200];
       this.orbit.radius = THREE.MathUtils.clamp(this.orbit.radius * Math.exp(event.deltaY * .001), min, max);
     }, { passive: false });
   }
@@ -91,26 +92,33 @@ export class DrivingScene {
   get thirdPerson() { return this.onFoot || this.cameraMode === 'chase'; }
 
   createSky() {
+    // A dusty desert sky: pale blue zenith, milky haze that matches the fog at the
+    // horizon, a warm glow around the sun and faint high cirrus.
     const material = new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false,
-      uniforms: { sunDirection: { value: new THREE.Vector3(-100, 160, -80).normalize() }, horizon: { value: new THREE.Color(.70, .79, .83) } },
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: { sunDirection: { value: this.sunOffset.clone().normalize() }, horizon: { value: new THREE.Color('#d6d0bf') } },
       vertexShader: 'varying vec3 direction; void main(){direction=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
       fragmentShader: `varying vec3 direction; uniform vec3 sunDirection; uniform vec3 horizon;
+        float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+        float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+          return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
         void main(){
           vec3 d=normalize(direction); float y=max(d.y,0.0);
-          vec3 zenith=vec3(.20,.43,.65);
-          vec3 sky=mix(horizon,zenith,pow(y,.5));
+          vec3 zenith=vec3(.30,.50,.74), mid=vec3(.58,.71,.83);
+          vec3 sky=mix(mid,zenith,smoothstep(.05,.75,y));
+          sky=mix(horizon,sky,smoothstep(0.,.22,y));
           float sun=max(dot(d,sunDirection),0.0);
-          sky+=vec3(1.,.79,.43)*pow(sun,240.)*.32+vec3(1.,.91,.72)*pow(sun,2600.)*.8;
-          float cloud=sin(d.x*12.+d.z*8.)*sin(d.z*16.-d.x*6.);
-          float band=smoothstep(.08,.18,y)*(1.-smoothstep(.3,.55,y));
-          sky=mix(sky,vec3(.9,.92,.9),smoothstep(.3,.85,cloud)*band*.3);
+          sky+=vec3(1.,.86,.62)*pow(sun,18.)*.22+vec3(1.,.93,.78)*pow(sun,300.)*.5+vec3(1.,.97,.9)*pow(sun,3000.)*2.;
+          vec2 uv=d.xz/(d.y+.25)*1.6;
+          float cirrus=noise(uv*vec2(1.,4.))*.6+noise(uv*vec2(3.,9.))*.4;
+          sky=mix(sky,vec3(.97,.97,.96),smoothstep(.55,.95,cirrus)*smoothstep(.06,.3,y)*.35);
+          if(d.y<0.) sky=horizon*.96;
           gl_FragColor=vec4(sky,1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
     });
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(3000, 32, 16), material);
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(1400, 32, 16), material);
     this.sky.renderOrder = -10; this.scene.add(this.sky);
   }
 
@@ -131,157 +139,40 @@ export class DrivingScene {
     this.camera.add(this.hood); this.scene.add(this.camera);
   }
 
-  /** Build the world for a server map. `campus` is the Kufa geometry for the kufa map. */
-  build(data, goal, campus = null) {
+  /** Build the University of Kufa campus world for the server's map data. */
+  build(data, goal, campus) {
     disposeGroup(this.world); disposeGroup(this.route);
     this.data = data;
     this.geometry = worldGeometry(data);
     this.positions = this.geometry.positions;
-    this.realScale = this.geometry.realScale;
-    this.markers = new Map(); this.mapMarkers = new Map(); this.districts = []; this.flags = [];
-    this.campusFocus = null;
-    if (campus) this.buildCampusWorld(campus);
-    else this.buildGraphWorld(data);
-    for (const [city, center] of Object.entries(this.positions)) {
-      if (!campus) {
-        const texture = signTexture([city, data.id === 'grid' ? 'GRID DISTRICT' : 'CITY CENTRE'], { width: 512, height: 128 });
-        const marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthWrite: false }));
-        marker.position.set(center.x, 16, center.z); marker.scale.set(22, 5.5, 1);
-        this.world.add(marker); this.markers.set(city, marker);
-      }
-      const mapLabel = new THREE.Sprite(new THREE.SpriteMaterial({ map: signTexture([city], { width: 768, height: 112 }), depthTest: false, depthWrite: false, fog: false }));
-      mapLabel.position.set(center.x, 30, center.z); mapLabel.renderOrder = 5; mapLabel.visible = false;
-      this.world.add(mapLabel); this.mapMarkers.set(city, mapLabel);
-    }
-    const beaconMat = new THREE.MeshBasicMaterial({ color: '#ebbc72', transparent: true, opacity: .12, depthWrite: false });
-    this.beacon = new THREE.Mesh(new THREE.CylinderGeometry(.65, .65, 44, 12), beaconMat); this.world.add(this.beacon);
-    this.scene.fog = this.realScale ? this.desertHaze : this.atmosphere;
-    this.hood.position.y = this.realScale ? .78 : 0;
-    // The desert campus is far brighter than the green Romanian valleys.
-    this.renderer.toneMappingExposure = this.realScale ? .8 : 1.05;
-    this.sun.intensity = this.realScale ? 2.35 : 2.8;
-    this.hemisphere.intensity = this.realScale ? 1.15 : 1.65;
-    this.sky.material.uniforms.horizon.value.set(this.realScale ? '#d4d6cc' : '#b3c9d4');
-    this.hemisphere.groundColor.set(this.realScale ? '#8a7a5c' : '#43503b');
-    this.setDestination(goal);
-    this.shadowCenter.set(10000, 0, 0);
-    this.follow.ready = false;
-    if (this.mode === 'campus' && !this.campusFocus) this.setView('map');
-  }
-
-  buildCampusWorld(campus) {
-    const group = buildKufaCampus(campus, this.data, this.materials, this.seal, this.campusMaterials);
+    this.mapMarkers = new Map(); this.flags = [];
+    const group = buildKufaCampus(campus, data, this.materials, this.seal, this.campusMaterials);
     this.world.add(group);
     this.collision = group.userData.collision;
     this.flags = group.userData.flags;
     this.minimap = group.userData.minimap;
     this.campusFocus = group.userData.csmath;
-  }
-
-  buildGraphWorld(data) {
-    this.plan = districtPlan(data);
-    this.minimap = null;
-    const m = this.materials;
-    this.buildTerrain(); this.buildRoads();
-    for (const [city, center] of Object.entries(this.positions)) {
-      const district = buildDistrict(this.plan.buildings.filter(b => b.city === city), m);
-      district.userData.center = center; this.districts.push(district); this.world.add(district);
+    this.life = new CampusLife(group, campus, this.geometry, this.collision);
+    // Map-view labels name the places (colleges, landmarks, gates), not every junction.
+    for (const place of data.places || Object.keys(this.positions)) {
+      const center = this.positions[place];
+      if (!center) continue;
+      const mapLabel = new THREE.Sprite(new THREE.SpriteMaterial({ map: signTexture([place], { width: 1024, height: 112 }), depthTest: false, depthWrite: false, fog: false }));
+      mapLabel.position.set(center.x, 30, center.z); mapLabel.renderOrder = 5; mapLabel.visible = false;
+      this.world.add(mapLabel); this.mapMarkers.set(place, mapLabel);
     }
-    this.collision = new CollisionWorld(24);
-    this.collision.bounds = { minX: -560, maxX: 560, minZ: -560, maxZ: 560 };
-    for (const b of this.plan.buildings) this.collision.addBox(b.x, b.z, b.width + .4, b.depth + .4, b.yaw);
-    this.buildVegetation();
-  }
-
-  buildTerrain() {
-    const geo = new THREE.PlaneGeometry(6000, 6000, 192, 192); geo.rotateX(-Math.PI / 2);
-    const p = geo.attributes.position, colors = [];
-    const low = new THREE.Color('#c4d1ae'), high = new THREE.Color('#a7b5ad');
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), z = p.getZ(i);
-      const edge = Math.max(Math.abs(x), Math.abs(z));
-      const rise = THREE.MathUtils.smoothstep(edge, 580, 1000);
-      const hills = 65 + 80 * Math.sin(x * .008) * Math.cos(z * .006) + 42 * Math.sin(z * .016 + x * .004);
-      const y = Math.max(0, hills) * rise - .16;
-      p.setY(i, y); const c = low.clone().lerp(high, Math.min(1, y / 140)); colors.push(c.r, c.g, c.b);
-    }
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); geo.computeVertexNormals();
-    const land = new THREE.Mesh(geo, this.materials.terrainGrass); land.receiveShadow = true; this.world.add(land);
-  }
-
-  buildRoads() {
-    const m = this.materials, roads = this.plan.roads;
-    const asphalt = new MeshBatch(this.world, m.asphalt), pavement = new MeshBatch(this.world, m.paving);
-    const curb = new MeshBatch(this.world, m.concrete), paint = new MeshBatch(this.world, m.white);
-    const metal = new MeshBatch(this.world, m.metal), lights = new MeshBatch(this.world, m.lamp);
-    const poles = new MeshBatch(this.world, m.metal, new THREE.CylinderGeometry(.1, .16, 1, 8));
-    const along = (batch, a, b, width, y, height = .02) => batch.add((a.x + b.x) / 2, y, (a.z + b.z) / 2, width, height, distance(a, b), Math.atan2(b.x - a.x, b.z - a.z));
-    for (const road of roads) {
-      const p = road.start, q = road.end, len = distance(p, q), dx = (q.x - p.x) / len, dz = (q.z - p.z) / len;
-      along(asphalt, p, q, 18, .025, .1);
-      const at = (d, side = 0) => ({ x: p.x + dx * d + dz * side, z: p.z + dz * d - dx * side });
-      for (const side of [-1, 1]) {
-        along(paint, at(16, side * 8.35), at(len - 16, side * 8.35), .16, .085);
-        along(pavement, at(17, side * 11), at(len - 17, side * 11), 3.5, .14, .28);
-        along(curb, at(17, side * 9.2), at(len - 17, side * 9.2), .3, .2, .4);
-        for (let d = 33; d < len - 25; d += 52) {
-          const loc = at(d, side * 12.8);
-          if (clearance(loc, roads) < 10.5) continue;
-          poles.add(loc.x, 4.4, loc.z, 1, 8.8, 1);
-          const arm = at(d, side * 11.7);
-          metal.add(arm.x, 8.7, arm.z, 2.5, .15, .15, Math.atan2(dx, dz));
-          const lamp = at(d, side * 10.7);
-          lights.add(lamp.x, 8.61, lamp.z, 1.2, .13, .5, Math.atan2(dx, dz));
-        }
-      }
-      for (let d = 18; d < len - 18; d += 11) along(paint, at(d), at(Math.min(d + 3.8, len - 17)), .2, .088);
-      // Zebra crossings are set back from each junction, keeping every exit open.
-      for (const d of [18, len - 18]) for (let stripe = -7; stripe < 8; stripe += 2) {
-        const loc = at(d, stripe); paint.add(loc.x, .09, loc.z, 1.05, .018, 3, Math.atan2(dx, dz));
-      }
-    }
-    for (const center of Object.values(this.positions)) {
-      const junction = new THREE.Mesh(new THREE.CircleGeometry(JUNCTION_RADIUS, 48), m.asphalt);
-      junction.rotation.x = -Math.PI / 2; junction.position.set(center.x, .081, center.z); junction.receiveShadow = true; this.world.add(junction);
-    }
-    asphalt.flush(false); pavement.flush(false); curb.flush(false); paint.flush(false);
-    metal.flush(); lights.flush(false); poles.flush();
-  }
-
-  buildVegetation() {
-    const m = this.materials, random = seededRandom(311), roads = this.plan.roads;
-    const locations = [];
-    const clear = p => clearance(p, roads) > 16 && !this.plan.buildings.some(b => distance(p, b) < b.footprint + 3);
-    for (const road of roads) {
-      const len = distance(road.start, road.end), dx = (road.end.x - road.start.x) / len, dz = (road.end.z - road.start.z) / len;
-      for (let d = 28; d < len - 28; d += 29) for (const side of [-1, 1]) {
-        const p = { x: road.start.x + dx * d + dz * side * 19, z: road.start.z + dz * d - dx * side * 19 };
-        if (clear(p)) locations.push({ ...p, size: 7 + random() * 4 });
-      }
-    }
-    for (let i = 0; i < 1200; i++) {
-      const p = { x: (random() - .5) * 1400, z: (random() - .5) * 1400 };
-      if (clear(p) && clearance(p, roads) > 27) locations.push({ ...p, size: 7 + random() * 8 });
-    }
-    const trunks = new MeshBatch(this.world, m.trunk, new THREE.CylinderGeometry(.3, .55, 1, 7));
-    const crowns = new MeshBatch(this.world, m.leaves, new THREE.IcosahedronGeometry(1, 1));
-    for (const p of locations) {
-      const h = p.size, color = ['#81915f', '#537548', '#73865b', '#627a4b'][Math.floor(random() * 4)];
-      trunks.add(p.x, h * .3, p.z, 1, h * .6, 1);
-      crowns.add(p.x, h * .84, p.z, h * .29, h * .29, h * .28, random() * 6, color);
-      for (let branch = 0; branch < 6; branch++) {
-        const angle = branch * Math.PI / 3 + random() * .4, spread = h * (.16 + random() * .08);
-        crowns.add(p.x + Math.cos(angle) * spread, h * (.6 + random() * .16), p.z + Math.sin(angle) * spread, h * .23, h * (.22 + random() * .08), h * .23, random() * 6, color);
-      }
-      this.collision.addCircle(p.x, p.z, .55, 8);
-    }
-    trunks.flush(); crowns.flush();
+    const beaconMat = new THREE.MeshBasicMaterial({ color: '#ebbc72', transparent: true, opacity: .12, depthWrite: false });
+    this.beacon = new THREE.Mesh(new THREE.CylinderGeometry(.65, .65, 70, 12), beaconMat); this.world.add(this.beacon);
+    this.scene.fog = this.desertHaze;
+    this.hood.position.y = .78;
+    this.setDestination(goal);
+    this.shadowCenter.set(10000, 0, 0);
+    this.follow.ready = false;
   }
 
   setDestination(goal) {
     this.goal = goal; const dest = this.positions[goal];
-    this.beacon.position.set(dest.x, 22, dest.z);
-    this.markers.forEach((marker, city) => marker.material.color.set(city === goal ? '#ffe2a4' : '#ffffff'));
+    this.beacon.position.set(dest.x, 35, dest.z);
     this.mapMarkers.forEach((marker, city) => marker.material.color.set(city === goal ? '#ffe2a4' : '#ffffff'));
   }
 
@@ -294,13 +185,13 @@ export class DrivingScene {
   setRoute(path, color = '#a3eed1') {
     disposeGroup(this.route);
     const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .9, depthWrite: false, toneMapped: false });
-    const spacing = this.realScale ? 14 : 25;
+    const spacing = 14;
     for (let i = 0; i < path.length - 1; i++) {
       const road = this.geometry.roads.get(`${path[i]}\u0000${path[i + 1]}`);
       if (!road) continue;
       const pts = road.points;
       for (let k = 1; k < pts.length; k++) {
-        const line = this.strip(pts[k - 1], pts[k], this.realScale ? .3 : .38, .13, mat); line.userData.routeLine = true;
+        const line = this.strip(pts[k - 1], pts[k], .3, .13, mat); line.userData.routeLine = true;
       }
       // Chevrons along the curve point toward the next junction.
       for (let s = spacing; s < road.length - 12; s += spacing) {
@@ -323,7 +214,7 @@ export class DrivingScene {
       const points = Object.values(this.positions), bounds = new THREE.Box3().setFromPoints(points.map(p => new THREE.Vector3(p.x, 0, p.z)));
       bounds.getCenter(this.orbit.target);
       // The campus runs NNW–SSE; turn it across the wide screen.
-      this.orbit.radius = 1000; this.orbit.angle = this.realScale ? 1.9 : -.35; this.orbit.elevation = this.realScale ? 1.0 : 1.1;
+      this.orbit.radius = 1000; this.orbit.angle = 1.9; this.orbit.elevation = 1.0;
       // Fit the actual graph in the usable viewport, including short laptops.
       const camera = this.inspectionCamera, { target, angle, elevation } = this.orbit;
       for (let attempt = 0; attempt < 20; attempt++) {
@@ -338,7 +229,7 @@ export class DrivingScene {
         this.orbit.radius *= 1.12;
       }
     }
-    this.scene.fog = mode === 'map' ? null : this.realScale ? this.desertHaze : this.atmosphere;
+    this.scene.fog = mode === 'map' ? null : this.desertHaze;
     this.shadowCenter.x = 10000;
     this.follow.ready = false;
   }
@@ -355,10 +246,11 @@ export class DrivingScene {
     this.carModel.visible = !cockpit;
     this.person.visible = onFoot && !!walker;
     if (walker) updatePerson(this.person, walker, time);
+    this.life?.update(dt, onFoot && walker ? walker : car, car, walker, onFoot);
     this.hood.visible = cockpit;
 
     const vibration = Math.sin(time * .012) * Math.min(Math.abs(car.speed) / 30, 1) * .012;
-    this.camera.position.set(car.x, (this.realScale ? 1.25 : 2.65) + vibration, car.z);
+    this.camera.position.set(car.x, 1.25 + vibration, car.z);
     this.camera.rotation.set(-.13, car.yaw, -car.steer * Math.abs(car.speed) * .0006, 'YXZ');
     const { target, radius, angle, elevation } = this.orbit;
     this.inspectionCamera.position.set(target.x + Math.sin(angle) * Math.cos(elevation) * radius, target.y + Math.sin(elevation) * radius, target.z + Math.cos(angle) * Math.cos(elevation) * radius);
@@ -370,25 +262,19 @@ export class DrivingScene {
     const focus = overview ? target : new THREE.Vector3(subject.x, 0, subject.z);
     if (this.shadowCenter.distanceTo(focus) > 8) {
       this.shadowCenter.copy(focus);
-      this.sun.position.set(focus.x - 100, 170, focus.z - 80); this.sun.target.position.set(focus.x, 0, focus.z);
+      this.sun.position.copy(focus).add(this.sunOffset); this.sun.target.position.set(focus.x, 0, focus.z);
       this.sun.target.updateMatrixWorld(); this.renderer.shadowMap.needsUpdate = true;
     }
-    for (const group of this.districts) group.visible = overview || distance(subject, group.userData.center) < 480;
-    this.markers.forEach((marker, city) => {
-      const d = distance(subject, this.positions[city]); marker.visible = this.mode === 'drive' && d < 500 && d > 18;
-    });
-    this.mapMarkers.forEach((marker, city) => {
-      // On the campus only gates, colleges and the destination are labelled.
-      marker.visible = this.mode === 'map' && (!this.realScale || city === this.goal || !/\(|Road near|Roundabout/.test(city));
-      const size = camera.position.distanceTo(marker.position) * (this.data.id === 'grid' ? .065 : this.realScale ? .055 : .10);
-      marker.scale.set(size * 1.5, size * 112 / 512, 1);
+    this.mapMarkers.forEach(marker => {
+      marker.visible = this.mode === 'map';
+      const size = camera.position.distanceTo(marker.position) * .05;
+      marker.scale.set(size * 2, size * 112 / 512, 1);
     });
     this.route.children.forEach(mesh => {
-      mesh.scale.x = this.mode === 'map' && mesh.userData.routeLine ? (this.realScale ? 30 : 14) : 1;
+      mesh.scale.x = this.mode === 'map' && mesh.userData.routeLine ? 30 : 1;
       mesh.visible = this.mode !== 'map' || !!mesh.userData.routeLine;
     });
     this.beacon.visible = this.mode !== 'campus';
-    this.beacon.scale.y = this.realScale ? 1.6 : 1;
     const flagFocus = overview ? { x: target.x, z: target.z } : subject;
     for (const flag of this.flags) {
       const world = flag.getWorldPosition(tmp);

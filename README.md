@@ -1,24 +1,27 @@
-# Route Lab — 3D Driving & Search Algorithm Visualizer
+# Route Lab — Drive the University of Kufa
 
-Drive the Romania road map, the grid maze, or the **real University of Kufa campus** — from behind the wheel, from a chase camera, or on foot. The car's screen compares **A\*, UCS, BFS, and DFS** at every intersection using the project's Python algorithms.
+Drive between the **colleges of the University of Kufa** at real scale, from behind the wheel, from a chase camera, or on foot. The car's screen compares **A\*, UCS, BFS, and DFS** at every junction using the project's Python algorithms. The places are the colleges, the Presidency, the Central Library, the dormitories and the campus gates, not cities.
 
 ## Start the driving game
 
-From this directory, run:
+Install the optional app-window dependency once, then run the game from this directory:
+
+```bash
+python3 -m pip install --user -r requirements.txt
+```
 
 ```bash
 python3 main.py
 ```
 
-Your browser opens the local game. Keep the terminal running; press **Ctrl+C** there to stop the server. Requires Python 3.10+ and a modern browser with WebGL 2. There are no pip/npm dependencies to install and no network connection is needed at runtime: Three.js 0.170.0 and its MIT license are included in `driving/vendor/`.
+The game opens in **its own app window** (pywebview: the system WebKit on macOS, WebView2 on Windows). It does not open as a browser tab. Close the window to quit; the local server stops with it. If pywebview is not installed, the game opens in your browser instead and the terminal says how to install it. Requires Python 3.9+ and WebGL 2. Everything else uses only the Python standard library. No network connection is needed at runtime: Three.js 0.170.0 and its MIT license are included in `driving/vendor/`.
 
 ```bash
-python3 main.py --env kufa                 # University of Kufa campus: Main Gate → CS & Math College
-python3 main.py --env grid
-python3 main.py --start Sibiu --goal Bucharest --algo BFS
-python3 main.py --no-browser --port 8765
-python3 main.py --classic  # Original Tkinter map and pseudocode view
-python3 main.py --cli      # Original terminal demonstration
+python3 main.py --start "Main Gate" --goal "Science College" --algo BFS
+python3 main.py --browser                  # Same game in a browser tab instead of the app window
+python3 main.py --no-browser --port 8765   # Server only; open the printed URL yourself
+python3 main.py --classic  # Original Tkinter map and pseudocode view (AIMA Romania map)
+python3 main.py --cli      # Original terminal demonstration (add --env kufa for the campus)
 ```
 
 If the preferred port is busy, the server selects an available local port and prints its URL. It listens only on `127.0.0.1`.
@@ -35,45 +38,57 @@ If the preferred port is busy, the server selects an available local port and pr
 | **Drag / scroll** in third person | Look around the car or the character / zoom the camera |
 | **Esc** | Pause / resume |
 | **R** | Reset to the selected start (and back into the car) |
-| **Route settings** | Change map (Romania, grid, Kufa campus), start, and destination |
+| **Route settings** | Choose the start and destination: colleges, university places, gates |
 | **A\*, UCS, BFS, DFS** on the dashboard | Choose the route drawn on the road and minimap |
 | **Road buttons** on the dashboard | Preview taking any exit; this never steers the car |
 | **All routes** | Return from a road preview to each algorithm's recommendation |
-| **Destination dropdown** on the dashboard | Replan toward another junction without resetting your car or trip |
+| **Destination dropdown** on the dashboard | Replan toward another college without resetting your car or trip |
 | **Guidance on / off** | Show or hide the suggested route; all roads stay open |
-| **3D map** | Orbit and zoom around the entire road network |
-| **Kufa campus** / **CS & Math college** | From Romania or the grid: open the Kufa campus map. On the campus: orbit the College of Computer Science & Mathematics |
+| **3D map** | Orbit and zoom around the whole campus, with the places labelled |
+| **CS & Math college** | Orbit the College of Computer Science & Mathematics |
 | **Return to driving** / **Esc** in an inspection view | Restore your view at your existing position |
 
-Touch devices also have on-screen driving buttons. Switching tabs automatically pauses the game. Slow down before intersections and turn toward the next stop. You can take any connected road; reaching a new junction recalculates all four algorithms. Road boundaries prevent shortcuts, and roads crossing without a graph node do not become extra junctions.
+Touch devices also have on-screen driving buttons. Switching windows automatically pauses the game. Slow down before junctions and turn toward the next stop. You can take any connected road; reaching a new junction recalculates all four algorithms. Road boundaries prevent shortcuts.
+
+### Colleges as stops
+
+Every college and landmark has a stop on the road in front of its entrance:
+
+- **Colleges:** Computer Science & Math, Engineering, Science, Pharmacy, Dentistry, Nursing, Medicine, Arts, Languages and Jurisprudence.
+- **University places:** the Presidency, the Central Library, Postgraduate Studies, the Engineering Deanship, the Science Halls, the Dentistry Clinics, the Guest House, the Student Dormitories, the University Restaurant and the Sports Stadium.
+- **Gates:** the Main, West, East and South gates.
+
+The start and destination lists contain only these places. Junctions between them are named after the nearest place ("Science junction", "Main Gate roundabout (south)"). Costs are real road lengths in metres. A typical trip passes several colleges, so the algorithms' choices are visible on the campus streets.
 
 ### Third person and walking
 
-The car is always a 3D object in the world. Press **C** for the chase camera (wheels roll and steer, brake lights glow), or stop and press **F** to get out. On foot you walk or run anywhere: buildings, walls, the campus fence, trees, parked cars, and your own parked car are solid, and the camera slides in front of walls instead of passing through them. The minimap and the navigation panel show where your car is; walk back to the driver's door and press **F** to continue the drive. The route recommendations resume from the last junction the car reached.
+The car is always a 3D object in the world: a pearl-white sedan with clear-coat paint, rolling and steering alloy wheels, brake lights and a visible interior. Press **C** for the chase camera, or stop and press **F** to get out. On foot you are a student in the Iraqi university uniform: white shirt, dark trousers and a backpack. You walk or run with knees and elbows animating, and buildings, walls, the fence, trees, parked cars, buses, other students, campus traffic and your own car are solid. The camera slides in front of walls instead of passing through them. The minimap and the navigation panel show where your car is; walk back to the driver's door and press **F** to continue. The route recommendations resume from the last junction the car reached.
 
-**Every arrival updates the decision screen**, including detours and revisits. The road panel lists all neighboring junctions, road costs, directions relative to your steering, and badges identifying which algorithms recommend each road. You can ignore every recommendation and drive any exit, including the road you came from. Driving in either lane registers arrival; you do not need to hit the exact center point. Arrival at the destination does not stop the car or close its exits.
+### Life on campus
+
+About fifty students walk the campus footpaths around you, in the white-shirt uniform with trousers or long skirts and headscarves. Some carry bags or books, and they pause for passing cars. Campus cars drive the real roads in the right-hand lane, choose turns at junctions, and slow and stop for your car, for you and for each other; bump into one and your car stops. University buses wait at the three bus stations. All of it is simulated only near you and respawns as you move, so it stays light.
+
+### Realism and performance
+
+The afternoon sun stands high in the south-west, as it does at 32° N, over a dusty desert sky that fades into the haze. AgX tone mapping keeps the colours of sand, brick and sky natural. Facades have generated normal maps, so low sun picks out recessed mortar, window reveals and proud sills. Walls show dust and rain streaks, and buildings stand on stone plinths with soft contact shadows. Roads are worn asphalt with patches, cracks and oil stains; the ground is sand with drifts, pebbles and wind ripples. Glass and car paint reflect a desert environment. To keep this light, scenery is split into spatial chunks that are culled when out of view, trees and palms are single merged meshes, the haze limits the draw distance, and the resolution is capped on Retina screens.
+
+**Every arrival updates the decision screen**, including detours and revisits. The road panel lists all neighboring junctions, road costs, directions relative to your steering, and badges identifying which algorithms recommend each road. You can ignore every recommendation and drive any exit, including the road you came from. Arrival at the destination does not stop the car or close its exits.
 
 Clicking a road compares all four algorithms **after taking that first road**. The preview cost includes the first road plus the algorithm's route from the next junction. A return through the current junction is allowed and appears explicitly in the full route. Search time and expanded nodes describe that search from the next junction. Previews clear automatically at the next junction so its fresh recommendations are visible. Changing the dashboard destination preserves your car and trip.
 
-The dashboard shows the **next stop, remaining route cost, number of roads (hops), expanded nodes, search time, and complete selected route**. Search time measures one Python search in milliseconds and will vary. Expanded nodes excludes the goal. A\* and UCS minimize road cost, BFS minimizes hops, and DFS reports its first depth-first route.
+The dashboard shows the **next stop, remaining route cost, number of roads (hops), expanded nodes, search time, and complete selected route**. Search time measures one Python search in milliseconds and will vary. Expanded nodes excludes the goal. A\* and UCS minimize road length, BFS minimizes hops, and DFS reports its first depth-first route. Results are calculated **from the last reached junction**. The original CLI/classic agent still executes an offline plan over the AIMA Romania map, while the interactive game replans after each junction.
 
-Results are calculated **from the last reached junction**; while driving a road, the windshield shows that road's destination and cost. The trip meter adds its original graph cost once you reach its endpoint. Romania costs are the original map's kilometers, grid costs are steps, and campus costs are real road lengths in metres. The Romania landscape is compressed for playability; driving speed is not a conversion of the graph's distances. The original CLI/classic agent still executes an offline plan, while the interactive game replans after each junction.
+## The University of Kufa campus (real scale)
 
-## Detailed 3D world
-
-Romania and grid cities contain masonry houses, apartment balconies, and glazed office buildings with modeled window frames, entrances, cornices, pitched roofs, and rooftop equipment. Textured asphalt, raised sidewalks, crossings, streetlights, layered trees, rolling terrain, reflective glazing, sunlight, and shadows make roads and districts easier to read. Building placement reserves every road and intersection.
-
-## University of Kufa campus (real scale)
-
-The campus map is the university's fenced main campus in Najaf, built at **1 unit = 1 metre** (about 1.5 × 2.9 km inside the fence):
+The campus is the university's fenced main campus in Najaf, built at **1 unit = 1 metre** (about 1.5 × 2.9 km inside the fence):
 
 - **Fence and gates.** The perimeter follows the university's OpenStreetMap boundary: brick piers with iron railings, broken only at gates. The **Main Gate** is modelled from a 2020 aerial photograph. It has the tall white double pointed arch over the road, sand-brick gatehouses with arched pedestrian doors, guard kiosks, flagpoles and a roof screen. A forecourt with car parks leads out to Kufa Street. The West, East and South gates have brick gate piers, an open sliding gate and a guard booth; the North Service Gate is locked.
-- **Buildings.** 140 campus buildings come from OpenStreetMap footprints, with their names in Arabic and English where mapped. They include the Colleges of Science, Pharmacy, Dentistry, Nursing, Medicine, Arts, Languages and Jurisprudence, the Central Library, Postgraduate Studies, the dormitory blocks and the Guest House. Each has its storeys, Kufa yellow-brick or cream-stone facades, parapets, rooftop water tanks and AC units, and an entrance with a bilingual sign on the facade facing a road. The **Presidency** has its fountain-side bowed portico, arched blue windows, glass dome and flags. The **Engineering Deanship** carries its blue glass dome. About 650 houses of the surrounding Najaf neighbourhoods frame the campus.
+- **Buildings.** 140 campus buildings come from OpenStreetMap footprints, with their names in Arabic and English where mapped. Each has its storeys, Kufa yellow-brick or cream-stone facades, parapets, rooftop water tanks and AC units, and an entrance with a bilingual sign on the facade facing a road. The **Presidency** has its fountain-side bowed portico, arched blue windows, glass dome and flags. The **Engineering Deanship** carries its blue glass dome. About 650 houses of the surrounding neighbourhoods frame the campus.
 - **College of Computer Science & Mathematics.** OpenStreetMap only marks a point, so the building was measured from satellite imagery. A 76 m circular, two-storey **ring arcade** (pointed arches below, a windowed corridor above) threads **four radial arms**. Each arm has an inner block in the courtyard and a wider three-storey wing outside the ring. A passage through each wing has a **segmental brick arch** and the **coffered, rosette ceiling** seen in the college's photos. The main entrance faces the western road and car park. It carries the college banner (red Arabic name, blue English band, *Est. 2008*) between the university seals, the white **pointed-arch roof railing**, flags and a stone name monument. Yellow brick pilasters frame every window bay. The courtyard has a central fountain plaza, ring and radial paths, lawns, trees and benches. Outside are the small roundabout garden and the garden of concrete sun umbrellas to the east.
 - **College of Engineering.** The CS & Math college's twin, 117 m to the south, with its own signage.
-- **Roads and landscape.** The driving graph is the campus road network: 41 named junctions (gates, roundabouts, colleges) and 10.5 km of curved roads, plus a stretch of Kufa Street. Palm-lined avenues, date-palm groves, gardens, sports grounds, car parks with parked cars, footpaths, street lamps and desert scrub fill the campus.
+- **Roads and landscape.** The driving graph is the campus road network: 59 named junctions and stops over 10.5 km of curved roads, plus a stretch of Kufa Street. Palm-lined avenues, date-palm groves, gardens, sports grounds, car parks with parked cars, footpaths, street lamps and desert scrub fill the campus.
 
-The campus is a separate map rather than a corner of the compressed Romania world, which is only about 1.1 km across. The earlier stylised single-building landmark in Bucharest has been replaced by this real-scale campus. See [sources, attribution, and measurements](driving/assets/SOURCES.md). To rebuild the campus data from the stored OpenStreetMap extract, run `python3 tools/build_kufa_campus.py`.
+See [sources, attribution, and measurements](driving/assets/SOURCES.md). To rebuild the campus data from the stored OpenStreetMap extract, run `python3 tools/build_kufa_campus.py`.
 
 ## Validation
 
@@ -82,12 +97,13 @@ python3 -m unittest discover -s tests -v
 node --test tests/*.test.mjs
 ```
 
-Python tests check every map (Romania, grid, Kufa campus) and all start–destination pairs against an independent shortest-path calculation. They also cover A\* admissibility on the campus, all exit previews, detours and revisits, API errors, and static assets. Node.js tests cover acceleration, braking, reversing, steering, road boundaries, curved roads, every exit at a junction, arrival in either lane, trip costs, reset, and clearance between buildings and roads. On the campus, an autopilot drives **every campus road in both directions** and the full Main Gate → CS & Math College route. They also cover walking, running and collisions (sliding along walls, no tunnelling, resolving out of footprints), the camera's wall check, and getting out of and back into the car. Node.js is only needed for the JavaScript tests.
+Python tests check every map (the campus, plus the Romania and grid maps used by the CLI and classic modes) and all start–destination pairs against an independent shortest-path calculation. They also cover A\* admissibility on the campus, all exit previews, detours and revisits, API errors, and static assets. Node.js tests cover acceleration, braking, reversing, steering, road boundaries, curved roads, every exit at a junction, arrival in either lane, trip costs, and reset. On the campus, an autopilot drives **every campus road in both directions** and the full Main Gate → CS & Math College route. They also cover walking, running and collisions (sliding along walls, no tunnelling, resolving out of footprints), the camera's wall check, getting out of and back into the car, campus cars staying in their lane and stopping for you, and students keeping to the footpaths. Node.js is only needed for the JavaScript tests.
 
 ## Implementation
 
-- `driving_server.py`: local HTTP server and comparison API using `agent.py`.
-- `driving/`: 3D scene (`scene.mjs`), game loop and HUD (`game.mjs`), road-constrained driving model (`physics.mjs`), walking and collisions (`walker.mjs`), the 3D car and character (`actors.mjs`), and the campus (`kufa-campus.mjs`, `kufa-landmarks.mjs`, `campus-materials.mjs`, `campus-geometry.mjs`, `assets/kufa-campus.json`), plus bundled Three.js.
+- `driving_server.py`: local HTTP server and comparison API using `agent.py`, and the pywebview app window.
+- `requirements.txt`: the optional app-window dependency (pywebview).
+- `driving/`: 3D scene (`scene.mjs`), game loop and HUD (`game.mjs`), road-constrained driving model (`physics.mjs`), walking and collisions (`walker.mjs`), the 3D car and student (`actors.mjs`), students, traffic and buses (`campus-life.mjs`), and the campus (`kufa-campus.mjs`, `kufa-landmarks.mjs`, `campus-materials.mjs`, `campus-geometry.mjs`, `assets/kufa-campus.json`), plus bundled Three.js.
 - `tools/build_kufa_campus.py`: builds the campus data from `references/campus` (OpenStreetMap extract and satellite measurements).
 - `tests/`: algorithm/API, driving, walking and campus regression checks.
 

@@ -1,10 +1,9 @@
 import * as THREE from './vendor/three.module.min.js';
-import { MeshBatch, signTexture } from './materials.mjs';
-import { seededRandom } from './world-layout.mjs';
+import { MeshBatch, seededRandom, signTexture } from './materials.mjs';
 import { distance, worldGeometry } from './physics.mjs';
 import { CollisionWorld } from './walker.mjs';
 import { createCampusMaterials } from './campus-materials.mjs';
-import { Collector, FLOOR, centroidOf, insidePolygon, outwardNormals, polygonArea, scatterInside, toPoints } from './campus-geometry.mjs';
+import { Collector, FLOOR, centroidOf, inflate, insidePolygon, mergeGeometries, outwardNormals, polygonArea, scatterInside, toPoints } from './campus-geometry.mjs';
 import { buildRingCollege, buildMainGate, decoratePresidency, glassDome, addFlag } from './kufa-landmarks.mjs';
 
 // The University of Kufa main campus in Najaf at real scale, assembled from
@@ -45,8 +44,9 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
   ground.rotation.x = -Math.PI / 2; ground.position.y = -.02; ground.receiveShadow = true; group.add(ground);
 
   // ------------------------------------------------------------- areas
-  const areaCollectors = { garden: new Collector(), pitch: new Collector(), track: new Collector(), parking: new Collector(), plaza: new Collector(), fountain: new Collector() };
-  const areaHeight = { garden: .03, pitch: .04, track: .032, parking: .036, plaza: .046, fountain: .36 };
+  const areaCollectors = { garden: new Collector(), pitch: new Collector(), track: new Collector(), parking: new Collector(), plaza: new Collector(), fountain: new Collector(), bus: new Collector() };
+  const areaHeight = { garden: .03, pitch: .04, track: .032, parking: .036, plaza: .046, fountain: .36, bus: .038 };
+  const busStations = [];
   const rim = new Collector();
   const parkingLots = [];
   const orchards = [];
@@ -60,15 +60,16 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
       collision.addPolygon(pts);
     }
     if (area.kind === 'parking' && polygonArea(pts) > 60) parkingLots.push(pts);
+    if (area.kind === 'bus') busStations.push(pts);
     minimap.areas.push({ kind: area.kind, pts });
   }
-  const areaMaterial = { garden: m.campusGrass, pitch: m.turf, track: m.track, parking: m.parkingLot, plaza: m.plazaStone, fountain: m.water };
+  const areaMaterial = { garden: m.campusGrass, pitch: m.turf, track: m.track, parking: m.parkingLot, plaza: m.plazaStone, fountain: m.water, bus: m.parkingLot };
   for (const [kind, collector] of Object.entries(areaCollectors)) if (!collector.empty) group.add(collector.mesh(areaMaterial[kind], { cast: false }));
   if (!rim.empty) group.add(rim.mesh(m.cream));
 
   // ------------------------------------------------------------- roads
-  const asphalt = new MeshBatch(group, baseMaterials.asphalt), paint = new MeshBatch(group, baseMaterials.white);
-  const curb = new MeshBatch(group, m.curb), joints = new MeshBatch(group, baseMaterials.asphalt, new THREE.CylinderGeometry(1, 1, 1, 28));
+  const asphalt = new MeshBatch(group, m.roadAsphalt), paint = new MeshBatch(group, baseMaterials.white);
+  const curb = new MeshBatch(group, m.curb), joints = new MeshBatch(group, m.roadAsphalt, new THREE.CylinderGeometry(1, 1, 1, 28));
   const footway = new MeshBatch(group, m.plazaStone), footJoint = new MeshBatch(group, m.plazaStone, new THREE.CylinderGeometry(1, 1, 1, 12));
   const median = new MeshBatch(group, m.median);
   const strip = (batch, a, b, width, y, height) => batch.add((a.x + b.x) / 2, y, (a.z + b.z) / 2, width, height, distance(a, b), Math.atan2(b.x - a.x, b.z - a.z));
@@ -134,6 +135,7 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
   const walls = { brick: new Collector(), stone: new Collector(), dorm: new Collector() };
   const wallMaterial = { brick: m.facadeBrick, stone: m.facadeStone, dorm: m.facadeDorm };
   const parapets = new Collector(), roofs = new Collector(), houseWalls = new Collector({ colors: true });
+  const plinths = new Collector(), contact = new Collector();
   const tanks = new MeshBatch(group, m.tank, new THREE.CylinderGeometry(.62, .62, 1, 14));
   const tanksBlack = new MeshBatch(group, m.tankBlack, new THREE.CylinderGeometry(.62, .62, 1, 14));
   const acUnits = new MeshBatch(group, m.acUnit), bulkheads = new MeshBatch(group, m.cream);
@@ -160,6 +162,8 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
       : b.kind === 'dorm' ? 'dorm' : b.kind === 'college' || b.kind === 'library' ? (b.id % 3 ? 'brick' : 'stone')
       : (b.id % 4 === 1 ? 'stone' : 'brick');
     walls[style].prism(pts, 0, height);
+    plinths.prism(inflate(pts, .06), 0, .55, { bay: 2.4, floor: 2.4 });
+    contact.skirt(pts, 2.2);
     parapets.prism(pts, height, height + 1, { floor: FLOOR });
     roofs.cap(pts, height + .04, { tile: 5 });
     roofClutter(pts, height, area);
@@ -226,12 +230,13 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
     const height = house.levels * 3.3, area = polygonArea(pts);
     const color = tints[Math.floor(random() * tints.length)];
     houseWalls.prism(pts, 0, height + .9, { bay: 3.4, floor: 3.3, color });
+    contact.skirt(pts, 1.6);
     roofs.cap(pts, height + .02, { tile: 5 });
     if (area > 40) roofClutter(pts, height, area, true);
     collision.addPolygon(pts);
   }
   for (const [style, collector] of Object.entries(walls)) if (!collector.empty) group.add(collector.mesh(wallMaterial[style]));
-  group.add(parapets.mesh(m.parapet), roofs.mesh(m.roofDeck, { cast: false }), houseWalls.mesh(m.facadeHouse));
+  group.add(parapets.mesh(m.parapet), roofs.mesh(m.roofDeck, { cast: false }), houseWalls.mesh(m.facadeHouse), plinths.mesh(m.plinth));
   [tanks, tanksBlack, acUnits, bulkheads, canopy, doors].forEach(b => b.flush());
 
   // ------------------------------------------------------ ring colleges
@@ -240,7 +245,10 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
     const college = buildRingCollege({ ...ring, ...RING_TEXT[ring.key] }, m, seal, { detailed: ring.key === 'csmath' });
     group.add(college);
     flags.push(...college.userData.flags);
-    for (const polygon of college.userData.colliders) collision.addPolygon(polygon);
+    for (const polygon of college.userData.colliders) {
+      collision.addPolygon(polygon);
+      if (polygonArea(polygon) > 20) contact.skirt(polygon, 2.2);
+    }
     ringTrees.push(...college.userData.trees);
     minimap.rings.push({ center: { x: ring.center[0], z: ring.center[1] }, name: ring.name, key: ring.key, armAngle: ring.armAngle });
   }
@@ -272,7 +280,10 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
   // --------------------------------------------------------- Main Gate
   const gate = buildMainGate(data.mainGate, m, seal);
   group.add(gate); flags.push(...gate.userData.flags);
-  for (const polygon of gate.userData.colliders) collision.addPolygon(polygon);
+  for (const polygon of gate.userData.colliders) {
+    collision.addPolygon(polygon);
+    if (polygonArea(polygon) > 20) contact.skirt(polygon, 1.8);
+  }
   {
     // Forecourt car parks on both sides of the approach, as in the aerial photo.
     const c = Math.cos(-data.mainGate.angle), s = Math.sin(-data.mainGate.angle), [gx, gz] = data.mainGate.pos;
@@ -283,6 +294,8 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
       const surface = new Collector(); surface.cap(lot, .036, { tile: 6 }); group.add(surface.mesh(m.parkingLot, { cast: false }));
     }
   }
+
+  { const shadows = contact.mesh(m.contactShadow, { cast: false, receive: false }); shadows.traverse(o => { o.renderOrder = 1; }); group.add(shadows); }
 
   // ------------------------------------------------------ fence & gates
   buildFence();
@@ -423,36 +436,42 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
   plantPalms(palms); plantTrees(trees); plantShrubs(shrubs);
 
   function plantPalms(points) {
-    const trunks = new MeshBatch(group, m.palmTrunk, new THREE.CylinderGeometry(.2, .32, 1, 9));
+    // One instance per palm: ten arching fronds merged into a single crown mesh.
     const vertices = [], indices = [];
-    for (let i = 0; i <= 12; i++) {
-      const t = i / 12, width = Math.sin(t * Math.PI) * .55;
-      vertices.push(-width, Math.sin(t * Math.PI) * 1.0 - t * t * 1.6, -t * 4.6, width, Math.sin(t * Math.PI) * 1.0 - t * t * 1.6, -t * 4.6);
-      if (i < 12) { const j = i * 2; indices.push(j, j + 1, j + 2, j + 1, j + 3, j + 2); }
+    for (let i = 0; i <= 6; i++) {
+      const t = i / 6, width = Math.sin(t * Math.PI) * .6;
+      vertices.push(-width, Math.sin(t * Math.PI) * 1.0 - t * t * 1.7, -t * 4.6, width, Math.sin(t * Math.PI) * 1.0 - t * t * 1.7, -t * 4.6);
+      if (i < 6) { const j = i * 2; indices.push(j, j + 1, j + 2, j + 1, j + 3, j + 2); }
     }
     const frond = new THREE.BufferGeometry(); frond.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3)); frond.setIndex(indices); frond.computeVertexNormals();
-    const leaves = new MeshBatch(group, m.palmLeaf, frond);
+    const crown = mergeGeometries(Array.from({ length: 10 }, (_, i) => ({ geometry: frond, matrix: new THREE.Matrix4().makeRotationY(i * Math.PI / 5 + (i % 3) * .12) })));
+    const trunks = new MeshBatch(group, m.palmTrunk, new THREE.CylinderGeometry(.2, .32, 1, 7));
+    const crowns = new MeshBatch(group, m.palmLeaf, crown);
     for (const p of points.slice(0, 1800)) {
       const h = 7 + random() * 4;
       trunks.add(p.x, h / 2, p.z, 1, h, 1);
-      for (let i = 0; i < 10; i++) leaves.add(p.x, h, p.z, 1, 1, 1, i * Math.PI / 5 + random() * .3);
+      crowns.add(p.x, h, p.z, .9 + random() * .25, .9 + random() * .2, .9 + random() * .25, random() * Math.PI * 2);
       collision.addCircle(p.x, p.z, .35, 6);
     }
-    trunks.flush(); leaves.flush();
+    trunks.flush(); crowns.flush();
   }
 
   function plantTrees(points) {
-    const trunks = new MeshBatch(group, m.trunk, new THREE.CylinderGeometry(.18, .32, 1, 7));
-    const crowns = new MeshBatch(group, m.leaves, new THREE.IcosahedronGeometry(1, 1));
+    // One instance per tree: a main crown and four lobes merged (160 triangles).
+    const main = new THREE.IcosahedronGeometry(1, 1), lobe = new THREE.IcosahedronGeometry(1, 0);
+    const parts = [{ geometry: main, matrix: new THREE.Matrix4().compose(new THREE.Vector3(0, .78, 0), new THREE.Quaternion(), new THREE.Vector3(.28, .3, .28)) }];
+    for (let k = 0; k < 4; k++) {
+      const a = k * Math.PI / 2 + .4;
+      parts.push({ geometry: lobe, matrix: new THREE.Matrix4().compose(new THREE.Vector3(Math.cos(a) * .18, .66, Math.sin(a) * .18), new THREE.Quaternion(), new THREE.Vector3(.21, .2, .21)) });
+    }
+    const crown = mergeGeometries(parts); main.dispose(); lobe.dispose();
+    const trunks = new MeshBatch(group, m.trunk, new THREE.CylinderGeometry(.18, .32, 1, 6));
+    const crowns = new MeshBatch(group, m.leaves, crown);
     const colors = ['#6f8452', '#56703f', '#7e8f5c', '#64794a', '#8a9466'];
     for (const p of points.slice(0, 2200)) {
       const h = 5 + random() * 6, color = colors[Math.floor(random() * colors.length)];
       trunks.add(p.x, h * .3, p.z, 1, h * .6, 1);
-      crowns.add(p.x, h * .78, p.z, h * .28, h * .3, h * .28, random() * 6, color);
-      for (let k = 0; k < 4; k++) {
-        const a = k * Math.PI / 2 + random(), r = h * .18;
-        crowns.add(p.x + Math.cos(a) * r, h * (.62 + random() * .12), p.z + Math.sin(a) * r, h * .2, h * .2, h * .2, random() * 6, color);
-      }
+      crowns.add(p.x, 0, p.z, h, h, h, random() * 6, color);
       collision.addCircle(p.x, p.z, .3, 6);
     }
     trunks.flush(); crowns.flush();
@@ -465,7 +484,7 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
   }
 
   collision.minimap = minimap;
-  group.userData = { flags, collision, minimap, csmath: csmath && { x: csmath.center[0], z: csmath.center[1], armAngle: csmath.armAngle } };
+  group.userData = { flags, collision, minimap, busStations, csmath: csmath && { x: csmath.center[0], z: csmath.center[1], armAngle: csmath.armAngle } };
   return group;
 }
 

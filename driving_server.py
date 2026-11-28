@@ -4,6 +4,7 @@ import json
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import threading
 from time import perf_counter
 from urllib.parse import parse_qs, urlencode, urlsplit
 import webbrowser
@@ -36,7 +37,7 @@ def world_data(name):
         campus = load_kufa_campus()
         # Real-scale geometry: curved roads, their widths, and the world span in metres.
         data.update({
-            "size": campus["size"], "junctionRadius": campus["junctionRadius"],
+            "size": campus["size"], "junctionRadius": campus["junctionRadius"], "places": campus["places"],
             "roads": [{"a": r["a"], "b": r["b"], "halfWidth": r["halfWidth"], "points": r["points"]}
                       for r in campus["graph"]["roads"]],
         })
@@ -126,16 +127,60 @@ def make_server(port=8765):
     return ThreadingHTTPServer(("127.0.0.1", port), partial(DrivingHandler, directory=str(ASSETS)))
 
 
-def launch_driving(env="romania", start="Arad", goal="Bucharest", algorithm="A*", port=8765, open_browser=True):
+WINDOW_TITLE = "Route Lab — Drive the search"
+
+
+def desktop_window_available():
+    """True when pywebview (the optional desktop window) is installed."""
+    try:
+        import webview  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def run_desktop_window(server, url, on_ready=None):
+    """
+    Show the game in its own native app window (pywebview: WKWebView on macOS,
+    Edge WebView2 on Windows, GTK/Qt WebKit on Linux) instead of a browser tab.
+    The local server runs on a background thread; closing the window stops it.
+    Returns False if pywebview is not installed.
+    """
+    try:
+        import webview
+    except ImportError:
+        return False
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    window = webview.create_window(WINDOW_TITLE, url, width=1440, height=900, min_size=(960, 620),
+                                   background_color="#101d22", text_select=False)
+    try:
+        # The GUI loop must own the main thread on macOS; this blocks until the window closes.
+        webview.start(on_ready, window) if on_ready else webview.start()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+    return True
+
+
+def launch_driving(env="kufa", start=None, goal=None, algorithm="A*", port=8765, open_browser=True, window=True):
     try:
         server = make_server(port)
     except OSError:
         # Another local application may already use the preferred port.
         server = make_server(0)
-    query = urlencode({"env": env, "start": start, "goal": goal, "algo": algorithm})
+    query = urlencode({key: value for key, value in {"env": env, "start": start, "goal": goal, "algo": algorithm}.items() if value})
     url = f"http://127.0.0.1:{server.server_port}/?{query}"
     print(f"\nRoute Lab 3D: {url}", flush=True)
-    print("W/S: accelerate / brake & reverse | A/D: steer | Space: brake | Esc: pause | R: reset")
+    print("W/S: drive | A/D: steer | Space: brake | F: exit/enter car | C: camera | Shift: run | Esc: pause | R: reset")
+    if window and open_browser:
+        print("Opening the Route Lab app window. Close the window to quit.", flush=True)
+        if run_desktop_window(server, url):
+            print("Route Lab closed.")
+            return
+        print("The app window needs pywebview (python3 -m pip install --user -r requirements.txt). "
+              "Opening your browser instead.", flush=True)
     print("Keep this terminal open. Press Ctrl+C to stop the local server.", flush=True)
     if open_browser:
         webbrowser.open(url)

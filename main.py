@@ -5,7 +5,8 @@ Main Entry Point for the AI Lecture Project:
     "Simple Problem-Solving Agent (Slide 19 - Russell & Norvig AIMA Chapter 3)"
 
 Usage:
-    python3 main.py          # Launches the 3D cockpit driving game in your browser
+    python3 main.py          # Launches the 3D University of Kufa driving game in its own app window
+    python3 main.py --browser # Same game in a browser tab
     python3 main.py --classic # Original Map & Pseudocode GUI
     python3 main.py --cli    # Runs step-by-step console trace only (no GUI)
 """
@@ -120,15 +121,16 @@ def main():
     )
     parser.add_argument("--classic", action="store_true", help="Open the original Tkinter teaching visualizer.")
     parser.add_argument("--port", type=int, default=8765, help="Local driving server port (default: 8765).")
-    parser.add_argument("--no-browser", action="store_true", help="Start the driving server without opening a browser.")
+    parser.add_argument("--browser", action="store_true", help="Open the 3D game in a browser tab instead of its own app window.")
+    parser.add_argument("--no-browser", action="store_true", help="Start the driving server only, without opening a window or browser.")
     parser.add_argument(
         "--env",
         default="romania",
         choices=["romania", "grid", "kufa"],
-        help="Environment map to use (romania, grid, or the University of Kufa campus).",
+        help="Map for --cli and --classic (romania, grid, kufa). The 3D game always uses the Kufa campus.",
     )
-    parser.add_argument("--start", default="Arad", help="Initial state name.")
-    parser.add_argument("--goal", default="Bucharest", help="Target goal state name.")
+    parser.add_argument("--start", default=None, help="Initial state (a city, grid cell, or campus place).")
+    parser.add_argument("--goal", default=None, help="Target goal state (a city, grid cell, or campus place).")
     parser.add_argument(
         "--algo",
         default="A*",
@@ -139,14 +141,16 @@ def main():
 
     if not args.cli and not args.classic:
         from driving_server import launch_driving
-        launch_driving(args.env, args.start, args.goal, args.algo, args.port, not args.no_browser)
+        # The 3D game is the University of Kufa campus; colleges are its places.
+        launch_driving("kufa", args.start, args.goal, args.algo, args.port,
+                       open_browser=not args.no_browser, window=not args.browser)
         return
 
     # Preserve the lecture trace for the CLI and classic teaching modes.
     run_cli_demonstration(
         env_type=args.env,
-        start=args.start,
-        goal=args.goal,
+        start=args.start or "Arad",
+        goal=args.goal or "Bucharest",
         algorithm=args.algo,
     )
 

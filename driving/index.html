@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101d22">
-  <meta name="description" content="Drive the Romania map, the grid, or the University of Kufa campus. Compare A*, UCS, BFS, and DFS at every intersection, and step out to explore on foot.">
+  <meta name="description" content="Drive between the colleges of the University of Kufa. Compare A*, UCS, BFS, and DFS at every junction, and step out to explore on foot.">
   <title>Route Lab — Drive the search</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23101d22'/%3E%3Cpath d='M10 30V10h12a7 7 0 010 14H10m12 0 8 6' stroke='%239de8ce' stroke-width='4' fill='none'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
@@ -16,12 +16,12 @@
     <div class="brand"><span class="brand-icon">R<span> / </span></span><div><strong>ROUTE LAB</strong><small>DRIVE THE SEARCH</small></div><span class="mode-label">3D / COCKPIT</span></div>
     <nav aria-label="Game controls"><button id="guidance" aria-pressed="true">Guidance on</button><button id="configure">Route settings</button><button id="pause" title="Escape">Pause</button><button id="reset" title="R">Reset</button></nav>
   </header>
-  <div class="view-controls" role="group" aria-label="Camera views"><button id="view-map" aria-pressed="false">3D map</button><button id="view-campus" aria-pressed="false">Kufa campus</button><button id="view-camera" title="C">Chase camera</button><button id="vehicle" title="F">Exit car</button></div>
+  <div class="view-controls" role="group" aria-label="Camera views"><button id="view-map" aria-pressed="false">3D map</button><button id="view-campus" aria-pressed="false">CS & Math college</button><button id="view-camera" title="C">Chase camera</button><button id="vehicle" title="F">Exit car</button></div>
   <section id="inspection-panel" hidden aria-label="Explore the scene"><span class="screen-eyebrow">EXPLORE / 3D WORLD</span><h2 id="inspection-title">University of Kufa</h2><p id="inspection-description"></p><div class="inspection-actions"><span>Drag to orbit · Scroll to zoom</span><button id="return-drive" class="primary">Return to driving</button></div></section>
   <section class="navigation-hud" aria-label="Navigation">
     <span id="turn-symbol" aria-hidden="true">↗</span><div><small id="navigation-label">YOUR NEXT INTERSECTION</small><strong id="next-city">Starting engine…</strong><span id="road-status">Preparing the map</span></div>
   </section>
-  <aside class="map-panel"><div><span>ROUTE OVERVIEW</span><span id="map-label">ROMANIA</span></div><canvas id="minimap" width="460" height="340" aria-label="Map with the selected route and car position"></canvas><div class="map-key"><span><i></i> Selected route</span><span><b>◆</b> Destination</span></div></aside>
+  <aside class="map-panel"><div><span>ROUTE OVERVIEW</span><span id="map-label">KUFA</span></div><canvas id="minimap" width="460" height="340" aria-label="Map with the selected route and car position"></canvas><div class="map-key"><span><i></i> Selected route</span><span><b>◆</b> Destination</span></div></aside>
   <div id="notice" role="status" aria-live="polite"></div>
   <section class="third-hud" aria-label="Speed"><span id="third-speed">0</span><small>KM/H</small><b id="third-mode">GEAR N</b></section>
   <div class="pillar pillar-left" aria-hidden="true"></div><div class="pillar pillar-right" aria-hidden="true"></div>
@@ -47,10 +47,10 @@
       </svg>
     </div>
     <section class="computer" aria-label="Pathfinding dashboard">
-      <div class="screen-header"><div><span class="screen-eyebrow">FREE DRIVE / LIVE DECISIONS</span><h1><span id="current-city">Arad</span><span class="route-separator"> / </span><label class="sr-only" for="live-goal">Navigation destination</label><select id="live-goal" title="Change destination without restarting"></select></h1></div><span id="search-status" role="status">CONNECTING</span></div>
+      <div class="screen-header"><div><span class="screen-eyebrow">FREE DRIVE / LIVE DECISIONS</span><h1><span id="current-city">Main Gate</span><span class="route-separator"> / </span><label class="sr-only" for="live-goal">Navigation destination</label><select id="live-goal" title="Change destination without restarting"></select></h1></div><span id="search-status" role="status">CONNECTING</span></div>
       <div class="decision-body">
         <section class="exit-panel" aria-label="Available roads">
-          <div class="exit-heading"><strong id="exits-heading">Roads from Arad</strong><span id="exit-count"></span></div>
+          <div class="exit-heading"><strong id="exits-heading">Roads from Main Gate</strong><span id="exit-count"></span></div>
           <div id="exits" class="exit-list"></div>
         </section>
         <section class="comparison-panel" aria-label="Algorithm recommendations">
@@ -66,7 +66,7 @@
   <footer class="controls"><span class="drive-only"><kbd>W</kbd> Accelerate</span><span class="drive-only"><kbd>S</kbd> Brake / reverse</span><span class="drive-only"><kbd>A</kbd><kbd>D</kbd> Steer</span><span class="walk-only"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span class="walk-only"><kbd>SHIFT</kbd> Run</span><span class="walk-only"><kbd>←</kbd><kbd>→</kbd> / drag Look</span><span><kbd>F</kbd> Exit / enter car</span><span class="drive-only"><kbd>C</kbd> Camera</span><span><kbd>ESC</kbd> Pause</span><span class="control-tip">Your choice of road. Algorithms only advise.</span></footer>
   <div class="touch-controls" aria-label="Touch driving controls"><button data-drive="left" aria-label="Steer left">A</button><button data-drive="right" aria-label="Steer right">D</button><button data-drive="reverse" aria-label="Brake and reverse">S</button><button data-drive="forward" aria-label="Accelerate">W</button></div>
   <div id="loading" class="overlay"><div class="loading-card"><span class="screen-eyebrow">ROUTE LAB / 3D</span><h2 id="loading-title">Preparing your drive</h2><p id="loading-message">Building the roads and comparing the algorithms.</p><button id="reload" hidden>Try again</button><noscript>This game needs JavaScript enabled.</noscript></div></div>
-  <dialog id="settings"><form id="route-form"><span class="screen-eyebrow">PLAN YOUR DRIVE</span><h2>Every turn is a decision.</h2><p>Take the wheel. See how four search algorithms find their way to your destination.</p><label>Environment<select id="environment"><option value="romania">Romania road map</option><option value="grid">Grid maze</option><option value="kufa">University of Kufa campus (real scale)</option></select></label><div class="form-pair"><label>Start<select id="start"></select></label><label>Destination<select id="goal"></select></label></div><p class="setting-note">A* and UCS find the lowest cost. BFS finds the fewest roads. DFS follows the first depth-first route. On the Kufa campus, costs are real road lengths in metres.</p><div class="dialog-actions"><button type="button" id="cancel-settings">Cancel</button><button class="primary" type="submit">Start drive</button></div><p id="settings-error" role="alert"></p></form></dialog>
+  <dialog id="settings"><form id="route-form"><span class="screen-eyebrow">PLAN YOUR DRIVE</span><h2>Plan your trip across campus.</h2><p>Drive between the colleges of the University of Kufa. See how four search algorithms find their way.</p><div class="form-pair"><label>Start<select id="start"></select></label><label>Destination<select id="goal"></select></label></div><p class="setting-note">A* and UCS find the shortest drive. BFS finds the fewest roads. DFS follows the first depth-first route. Costs are real road lengths in metres.</p><div class="dialog-actions"><button type="button" id="cancel-settings">Cancel</button><button class="primary" type="submit">Start drive</button></div><p id="settings-error" role="alert"></p></form></dialog>
   <div id="pause-overlay" class="pause-overlay" hidden><span>DRIVE PAUSED</span><h2>Take your time.</h2><button id="resume" class="primary">Resume drive</button></div>
   <script type="module" src="game.mjs"></script>
 </body>

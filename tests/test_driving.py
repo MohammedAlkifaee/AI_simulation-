@@ -5,7 +5,10 @@ import unittest
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
-from driving_server import compare_routes, get_environment, make_server, world_data
+import sys
+from unittest import mock
+
+from driving_server import compare_routes, get_environment, make_server, run_desktop_window, world_data
 
 
 def shortest_costs(env, start):
@@ -97,7 +100,8 @@ class KufaCampusTests(unittest.TestCase):
     def test_campus_graph_uses_real_road_lengths(self):
         env = get_environment("kufa")
         data = world_data("kufa")
-        self.assertEqual((env.default_start, env.default_goal), ("Main Gate", "CS & Math College"))
+        self.assertEqual((env.default_start, env.default_goal), ("Main Gate", "Computer Science & Math College"))
+        self.assertTrue(set(data["places"]) <= set(env.nodes))
         self.assertEqual(data["unit"], "m")
         self.assertGreater(data["size"], 2000)
         self.assertEqual(len(data["roads"]), sum(len(n) for n in env.edges.values()) // 2)
@@ -108,14 +112,14 @@ class KufaCampusTests(unittest.TestCase):
         self.assertEqual(set(shortest_costs(env, "Main Gate")), set(env.nodes))
 
     def test_main_gate_to_cs_and_math(self):
-        results = compare_routes("kufa", "Main Gate", "CS & Math College")["results"]
-        optimal = shortest_costs(get_environment("kufa"), "Main Gate")["CS & Math College"]
+        results = compare_routes("kufa", "Main Gate", "Computer Science & Math College")["results"]
+        optimal = shortest_costs(get_environment("kufa"), "Main Gate")["Computer Science & Math College"]
         self.assertEqual(results[0]["cost"], optimal)
         self.assertEqual(results[1]["cost"], optimal)
         self.assertGreater(optimal, 1000)
         for result in results:
             self.assertEqual(result["path"][0], "Main Gate")
-            self.assertEqual(result["path"][-1], "CS & Math College")
+            self.assertEqual(result["path"][-1], "Computer Science & Math College")
 
     def test_heuristic_is_admissible_on_campus(self):
         env = get_environment("kufa")
@@ -123,6 +127,33 @@ class KufaCampusTests(unittest.TestCase):
             costs = shortest_costs(env, goal)
             for state in env.nodes:
                 self.assertLessEqual(env.heuristic(state, goal), costs[state] + 1e-6)
+
+
+class DesktopWindowTests(unittest.TestCase):
+    def test_without_pywebview_the_browser_fallback_is_used(self):
+        server = make_server(0)
+        try:
+            with mock.patch.dict(sys.modules, {"webview": None}):
+                self.assertFalse(run_desktop_window(server, "http://127.0.0.1/"))
+        finally:
+            server.server_close()
+
+    def test_window_serves_the_game_and_stops_the_server_on_close(self):
+        server = make_server(0)
+        fake = mock.MagicMock()
+
+        def start(*args):
+            # While the window is open, the game is served on the background thread.
+            with urlopen(f"http://127.0.0.1:{server.server_port}/api/world?env=kufa") as response:
+                fake.seen = json.load(response)["start"]
+
+        fake.start.side_effect = start
+        with mock.patch.dict(sys.modules, {"webview": fake}):
+            self.assertTrue(run_desktop_window(server, "http://127.0.0.1/"))
+        self.assertEqual(fake.seen, "Main Gate")
+        self.assertEqual(fake.create_window.call_args.args[1], "http://127.0.0.1/")
+        with self.assertRaises(OSError):
+            urlopen(f"http://127.0.0.1:{server.server_port}/", timeout=1)
 
 
 class ServerTests(unittest.TestCase):

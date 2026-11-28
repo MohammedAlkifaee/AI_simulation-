@@ -1,4 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
+import { CHUNK, CHUNK_SPAN } from './materials.mjs';
 
 // Geometry helpers for real-scale footprints: walls with facade UVs, roof caps,
 // and a collector that merges thousands of faces into a single mesh per material.
@@ -92,18 +93,60 @@ export class Collector {
     }
   }
 
+  /** Ground skirt around a footprint (v = 0 at the wall, 1 at `width` outward). */
+  skirt(points, width, y = .075) {
+    const normals = outwardNormals(points), n = [0, 1, 0];
+    points.forEach((a, i) => {
+      const b = points[(i + 1) % points.length], o = normals[i];
+      if (Math.hypot(b.x - a.x, b.z - a.z) < .05) return;
+      const A = [a.x, y, a.z], B = [b.x, y, b.z], C = [b.x + o.x * width, y, b.z + o.z * width], D = [a.x + o.x * width, y, a.z + o.z * width];
+      const up = (B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]) > 0;
+      const tri = up ? [[A, 0], [B, 0], [C, 1], [A, 0], [C, 1], [D, 1]] : [[A, 0], [C, 1], [B, 0], [A, 0], [D, 1], [C, 1]];
+      for (const [p, v] of tri) this.vertex(p, n, [0, v]);
+    });
+  }
+
   get empty() { return !this.position.length; }
 
+  /**
+   * One mesh, or for campus-wide collections a group of spatial chunks (split by
+   * triangle centroid) so frustum culling skips areas out of view.
+   */
   mesh(material, { cast = true, receive = true } = {}) {
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.position, 3));
-    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(this.normal, 3));
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    if (this.color) geometry.setAttribute('color', new THREE.Float32BufferAttribute(this.color, 3));
-    geometry.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.castShadow = cast; mesh.receiveShadow = receive;
-    return mesh;
+    const triangles = this.position.length / 9;
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let i = 0; i < this.position.length; i += 3) {
+      minX = Math.min(minX, this.position[i]); maxX = Math.max(maxX, this.position[i]);
+      minZ = Math.min(minZ, this.position[i + 2]); maxZ = Math.max(maxZ, this.position[i + 2]);
+    }
+    const build = indices => {
+      const take = (source, size) => {
+        if (!source) return null;
+        const out = new Float32Array(indices.length * 3 * size);
+        indices.forEach((t, j) => out.set(source.slice(t * 3 * size, (t + 1) * 3 * size), j * 3 * size));
+        return out;
+      };
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(take(this.position, 3), 3));
+      geometry.setAttribute('normal', new THREE.BufferAttribute(take(this.normal, 3), 3));
+      geometry.setAttribute('uv', new THREE.BufferAttribute(take(this.uv, 2), 2));
+      if (this.color) geometry.setAttribute('color', new THREE.BufferAttribute(take(this.color, 3), 3));
+      geometry.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.castShadow = cast; mesh.receiveShadow = receive;
+      return mesh;
+    };
+    if (Math.max(maxX - minX, maxZ - minZ) <= CHUNK_SPAN) return build([...Array(triangles).keys()]);
+    const buckets = new Map();
+    for (let t = 0; t < triangles; t++) {
+      const o = t * 9, cx = (this.position[o] + this.position[o + 3] + this.position[o + 6]) / 3, cz = (this.position[o + 2] + this.position[o + 5] + this.position[o + 8]) / 3;
+      const key = `${Math.floor(cx / CHUNK)}:${Math.floor(cz / CHUNK)}`;
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(t);
+    }
+    const group = new THREE.Group();
+    for (const indices of buckets.values()) group.add(build(indices));
+    return group;
   }
 }
 
@@ -124,4 +167,33 @@ export function scatterInside(points, count, random, margin = 1.5) {
     if (!near) result.push(p);
   }
   return result;
+}
+
+/** Merge transformed geometries into one non-indexed geometry (position + normal + uv). */
+export function mergeGeometries(parts) {
+  const position = [], normal = [], uv = [];
+  for (const { geometry, matrix } of parts) {
+    const g = geometry.index ? geometry.toNonIndexed() : geometry.clone();
+    if (matrix) g.applyMatrix4(matrix);
+    position.push(...g.attributes.position.array); normal.push(...g.attributes.normal.array);
+    uv.push(...(g.attributes.uv ? g.attributes.uv.array : new Float32Array(g.attributes.position.count * 2)));
+    g.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  merged.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  merged.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return merged;
+}
+
+/** Grow a footprint outward by `d` metres (mitred corners, clamped on sharp angles). */
+export function inflate(points, d) {
+  const normals = outwardNormals(points);
+  return points.map((p, i) => {
+    const a = normals[(i - 1 + points.length) % points.length], b = normals[i];
+    let mx = a.x + b.x, mz = a.z + b.z;
+    const len = Math.hypot(mx, mz) || 1; mx /= len; mz /= len;
+    const scale = d / Math.max(.35, mx * b.x + mz * b.z);
+    return { x: p.x + mx * scale, z: p.z + mz * scale };
+  });
 }

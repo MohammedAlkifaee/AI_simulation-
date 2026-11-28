@@ -10,7 +10,7 @@ const touch = {};
 let view, world, car, goal, start, selected = colors[params.get('algo')] ? params.get('algo') : 'A*';
 let results = [], options = [], previewRoad = null, guidance = true;
 let requestVersion = 0, worldVersion = 0, paused = false, ready = false;
-let lastFrame = 0, hudElapsed = 0, noticeTimeout, formWorld, wasPaused = false, routePending = false;
+let lastFrame = 0, hudElapsed = 0, noticeTimeout, wasPaused = false, routePending = false;
 let walker = null, onFoot = false, loadCampusData = null;
 
 async function api(path, query) {
@@ -34,7 +34,7 @@ async function loadWorld(id, initial, destination) {
   try {
     const data = await api('world', { env: id });
     if (version !== worldVersion) return;
-    const campus = data.id === 'kufa' ? await loadCampusData() : null;
+    const campus = await loadCampusData();
     if (version !== worldVersion) return;
     world = data;
     start = data.nodes[initial] ? initial : data.start;
@@ -44,12 +44,10 @@ async function loadWorld(id, initial, destination) {
     view.build(world, goal, campus);
     walker = new Walker(view.collision);
     onFoot = false;
-    $('view-campus').textContent = world.id === 'kufa' ? 'CS & Math college' : 'Kufa campus';
     setCameraView('drive');
     $('current-city').textContent = start;
-    $('live-goal').replaceChildren(...Object.keys(world.nodes).map(name => new Option(name, name)));
+    $('live-goal').replaceChildren(...placeOptions(world, goal));
     $('live-goal').value = goal;
-    $('map-label').textContent = world.id.toUpperCase();
     $('cost-unit').textContent = world.unit;
     await recalculate();
     if (version !== worldVersion) return;
@@ -59,8 +57,7 @@ async function loadWorld(id, initial, destination) {
     ready = true;
     $('loading').hidden = true;
     setPaused(false);
-    notice(world.id === 'kufa' ? 'University of Kufa · Drive in through the Main Gate. Press F to get out and walk, C for the chase camera.'
-      : start === goal ? 'Destination reached. Keep exploring or choose a new destination on the dashboard.' : 'Drive any road. Your dashboard updates at every city. Press F to get out and walk.', 6500);
+    notice(`University of Kufa · Drive to the ${goal}. Press F to get out and walk, C for the chase camera.`, 6500);
   } catch (error) {
     showFatal(error);
   }
@@ -270,32 +267,12 @@ function placeName(p) {
     if (d < bestDistance) { bestDistance = d; best = b.name; }
   }
   if (best && bestDistance < 140) return `Near ${best}`;
-  const city = Object.keys(car.positions).reduce((a, b) => distance(p, car.positions[a]) < distance(p, car.positions[b]) ? a : b);
-  return `Near ${city}`;
+  const stop = car.current;
+  return `Near ${stop}`;
 }
 
 function drawMap(path) {
-  if (world.id === 'kufa') return drawCampusMap(path);
-  const canvas = $('minimap'), ctx = canvas.getContext('2d');
-  const w = canvas.width, h = canvas.height, pad = 18;
-  const pos = xy => [pad + xy[0] * (w - 2 * pad), pad + xy[1] * (h - 2 * pad)];
-  const size = car.geometry.size;
-  ctx.clearRect(0, 0, w, h);
-  const line = (a, b) => { ctx.beginPath(); ctx.moveTo(...pos(world.nodes[a])); ctx.lineTo(...pos(world.nodes[b])); ctx.stroke(); };
-  ctx.lineWidth = 2; ctx.strokeStyle = '#40585e';
-  for (const [a, neighbors] of Object.entries(world.edges)) for (const b of Object.keys(neighbors)) line(a, b);
-  ctx.lineWidth = 3; ctx.strokeStyle = '#8ba6b2';
-  for (const neighbor of Object.keys(world.edges[car.current])) line(car.current, neighbor);
-  ctx.lineWidth = 3; ctx.strokeStyle = '#6b887b';
-  for (let i = 0; i < car.history.length - 1; i++) line(car.history[i], car.history[i + 1]);
-  ctx.lineWidth = 4; ctx.strokeStyle = colors[selected];
-  for (let i = 0; i < path.length - 1; i++) line(path[i], path[i + 1]);
-  for (const [name, xy] of Object.entries(world.nodes)) {
-    const [x, y] = pos(xy); ctx.beginPath(); ctx.arc(x, y, name === goal ? 6 : 3, 0, Math.PI * 2);
-    ctx.fillStyle = name === goal ? '#ffca84' : name === car.current ? '#f4f7e9' : '#809998'; ctx.fill();
-  }
-  drawArrow(ctx, ...pos([car.x / size + .5, car.z / size + .5]), car.yaw, onFoot ? '#c9d6d2' : '#fff');
-  if (onFoot) drawPerson(ctx, ...pos([walker.x / size + .5, walker.z / size + .5]));
+  drawCampusMap(path);
 }
 
 /** A north-up map centred on the player: real campus roads, buildings, fence and route. */
@@ -370,11 +347,14 @@ function frame(now) {
       // The parked car rolls to a stop; arrow keys turn the camera.
       car.step({ brake: true }, dt);
       view.follow.yaw += ((keys.has('ArrowLeft') ? 1 : 0) - (keys.has('ArrowRight') ? 1 : 0)) * dt * 2.2;
-      view.collision.setDynamic([carFootprint(car)]);
+      view.collision.setDynamic([carFootprint(car), ...view.life.obstacles()]);
       walker.step(input, view.follow.yaw, dt);
     } else {
       braking = input.brake || (input.reverse && car.speed > .5);
+      const before = { x: car.x, z: car.z };
       const arrivals = car.step(input, dt);
+      // Campus cars are solid: a gentle bump stops you instead of driving through.
+      if (!arrivals.length && view.life.blocks(car) && !view.life.blocks(before)) { Object.assign(car, before); car.speed = 0; }
       if (arrivals.length) {
         recalculate();
         // Re-trigger feedback on every actual city arrival, including revisits.
@@ -453,11 +433,10 @@ function setCameraView(mode) {
   $('inspection-panel').hidden = !inspecting;
   $('view-map').setAttribute('aria-pressed', String(view.mode === 'map'));
   $('view-campus').setAttribute('aria-pressed', String(view.mode === 'campus'));
-  $('inspection-title').textContent = view.mode === 'campus' ? 'College of Computer Science & Mathematics' : world?.id === 'kufa' ? 'University of Kufa campus' : 'Explore the road network';
+  $('inspection-title').textContent = view.mode === 'campus' ? 'College of Computer Science & Mathematics' : 'University of Kufa campus';
   $('inspection-description').textContent = view.mode === 'campus'
     ? 'Measured from satellite imagery: a 76 m two-storey ring arcade threads four radial wings of yellow Kufa brick. Its twin to the south is the College of Engineering. Campus map data © OpenStreetMap contributors.'
-    : world?.id === 'kufa' ? 'The fenced main campus in Najaf at real scale, built from OpenStreetMap footprints and satellite measurements. Map data © OpenStreetMap contributors.'
-    : 'Orbit the cities, follow the highlighted route, and discover the landscape.';
+    : 'The fenced main campus at real scale, built from OpenStreetMap footprints and satellite measurements. Map data © OpenStreetMap contributors.';
   applyBodyMode();
   $('pause-overlay').hidden = !paused || inspecting || $('settings').open;
 }
@@ -479,11 +458,21 @@ function reset() {
   setPaused(false); notice('Back at the start. Choose your route.');
 }
 
+/** Start and destination lists contain the campus places: colleges, landmarks and gates. */
+function placeOptions(data, selectedValue) {
+  const places = data.places || Object.keys(data.nodes);
+  const names = places.includes(selectedValue) || !selectedValue ? places : [selectedValue, ...places];
+  const colleges = names.filter(n => n.endsWith('College')), gates = names.filter(n => n.endsWith('Gate')), others = names.filter(n => !colleges.includes(n) && !gates.includes(n));
+  return [['Colleges', colleges], ['University places', others], ['Gates', gates]].filter(([, list]) => list.length).map(([label, list]) => {
+    const group = document.createElement('optgroup'); group.label = label;
+    group.append(...list.map(name => new Option(name, name)));
+    return group;
+  });
+}
+
 function fillLocations(data, initial, destination) {
   for (const [id, value] of [['start', initial || data.start], ['goal', destination || data.goal]]) {
-    $(id).replaceChildren(...Object.keys(data.nodes).map(name => {
-      const option = document.createElement('option'); option.value = name; option.textContent = name; return option;
-    }));
+    $(id).replaceChildren(...placeOptions(data, value));
     $(id).value = value;
   }
 }
@@ -491,28 +480,16 @@ function fillLocations(data, initial, destination) {
 $('configure').addEventListener('click', () => {
   if (!ready) return;
   wasPaused = paused; keys.clear(); clearTouch();
-  formWorld = world; $('environment').value = world.id; fillLocations(world, start, goal);
+  fillLocations(world, start, goal);
   $('route-form').querySelector('[type=submit]').disabled = false;
   $('settings-error').textContent = ''; $('settings').showModal(); $('pause-overlay').hidden = true;
-});
-$('environment').addEventListener('change', async () => {
-  const id = $('environment').value;
-  $('settings-error').textContent = '';
-  $('route-form').querySelector('[type=submit]').disabled = true;
-  try {
-    const data = await api('world', { env: id });
-    if ($('environment').value !== id) return;
-    formWorld = data; fillLocations(data);
-  } catch (error) { $('settings-error').textContent = error.message; }
-  finally { $('route-form').querySelector('[type=submit]').disabled = formWorld.id !== $('environment').value; }
 });
 $('cancel-settings').addEventListener('click', () => $('settings').close());
 $('settings').addEventListener('close', () => setPaused(wasPaused));
 $('route-form').addEventListener('submit', event => {
   event.preventDefault();
-  if (formWorld.id !== $('environment').value) return;
-  const id = $('environment').value, initial = $('start').value, destination = $('goal').value;
-  wasPaused = false; $('settings').close(); loadWorld(id, initial, destination);
+  const initial = $('start').value, destination = $('goal').value;
+  wasPaused = false; $('settings').close(); loadWorld('kufa', initial, destination);
 });
 $('pause').addEventListener('click', () => setPaused(!paused));
 $('resume').addEventListener('click', () => setPaused(false));
@@ -520,8 +497,6 @@ $('reset').addEventListener('click', reset);
 $('view-map').addEventListener('click', () => { if (ready) setCameraView(view.mode === 'map' ? 'drive' : 'map'); });
 $('view-campus').addEventListener('click', () => {
   if (!ready) return;
-  // From Romania or the grid, the button takes you to the real campus map.
-  if (world.id !== 'kufa') { loadWorld('kufa'); return; }
   setCameraView(view.mode === 'campus' ? 'drive' : 'campus');
 });
 $('view-camera').addEventListener('click', event => { toggleCamera(); event.currentTarget.blur(); });
@@ -586,8 +561,7 @@ async function boot() {
     $('world').addEventListener('webglcontextlost', event => { event.preventDefault(); setPaused(true); showFatal(new Error('The graphics context was lost. Reload to restart')); });
     requestAnimationFrame(frame);
     await view.ready;
-    const env = ['grid', 'kufa'].includes(params.get('env')) ? params.get('env') : params.get('view') === 'campus' ? 'kufa' : 'romania';
-    await loadWorld(env, params.get('start'), params.get('goal'));
+    await loadWorld('kufa', params.get('start'), params.get('goal'));
     if (ready && ['map', 'campus'].includes(params.get('view'))) setCameraView(params.get('view'));
     if (params.has('debug')) {
       // Inspection hook for automated visual checks; not used by the game itself.

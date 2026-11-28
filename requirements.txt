@@ -1,0 +1,10 @@
+# Optional: shows the 3D game in its own app window instead of a browser tab.
+# Everything else uses only the Python standard library.
+pywebview>=5
+# pyobjc 12.0 was yanked for Python 3.9; older macOS system Pythons need 11.x.
+pyobjc-core<12; sys_platform == "darwin" and python_version < "3.10"
+pyobjc-framework-Cocoa<12; sys_platform == "darwin" and python_version < "3.10"
+pyobjc-framework-WebKit<12; sys_platform == "darwin" and python_version < "3.10"
+pyobjc-framework-Quartz<12; sys_platform == "darwin" and python_version < "3.10"
+pyobjc-framework-Security<12; sys_platform == "darwin" and python_version < "3.10"
+pyobjc-framework-UniformTypeIdentifiers<12; sys_platform == "darwin" and python_version < "3.10"

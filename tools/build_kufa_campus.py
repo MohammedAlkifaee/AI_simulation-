@@ -434,6 +434,8 @@ def main():
             kind = "track"
         elif tags.get("amenity") in ("parking", "parking_space"):
             kind = "parking"
+        elif tags.get("amenity") == "bus_station":
+            kind = "bus"
         elif tags.get("amenity") == "fountain":
             kind = "fountain"
         elif tags.get("landuse") == "orchard":
@@ -478,7 +480,106 @@ def main():
         if way["tags"].get("barrier") == "wall" and inside_fence(centroid(way["xy"])):
             walls.append([game(p) for p in way["xy"]])
 
-    # ------------------------------------------------- gates on the fence
+    # ------------------------------------------- places: the colleges as stops
+    # Every college and landmark gets a stop on the road in front of its
+    # entrance; the game's start and destination lists contain only places.
+    def outward_normals(pts):
+        area = sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1] for i in range(len(pts)))
+        sign = 1 if area > 0 else -1
+        normals = []
+        for i, a in enumerate(pts):
+            b = pts[(i + 1) % len(pts)]
+            length = math.dist(a, b) or 1
+            normals.append((sign * (b[1] - a[1]) / length, -sign * (b[0] - a[0]) / length))
+        return normals
+
+    campus_edges = {pair: e for pair, e in edges.items() if e["width"] != STREET_HALF_WIDTH}
+
+    def nearest_on_roads(p, pool):
+        best = None
+        for pair, e in pool.items():
+            path = e["path"]
+            for i in range(1, len(path)):
+                q = segment_closest(p, path[i - 1], path[i])
+                d = math.dist(p, q)
+                if best is None or d < best[0]:
+                    best = (d, pair, i, q)
+        return best
+
+    def entrance(pts, toward=None):
+        """Point in front of the facade that faces a road (or a given point)."""
+        normals, centre, best = outward_normals(pts), centroid(pts), None
+        for i, a in enumerate(pts):
+            b = pts[(i + 1) % len(pts)]
+            length = math.dist(a, b)
+            if length < 6:
+                continue
+            mid, n = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), normals[i]
+            if toward:
+                dx, dy = toward[0] - centre[0], toward[1] - centre[1]
+                score = -(n[0] * dx + n[1] * dy) / (math.hypot(dx, dy) or 1) - length / 200
+            else:
+                score = nearest_on_roads((mid[0] + n[0] * 6, mid[1] + n[1] * 6), campus_edges)[0] - length * .15
+            if best is None or score < best[0]:
+                best = (score, (mid[0] + n[0] * 5, mid[1] + n[1] * 5))
+        return best[1] if best else centre
+
+    place_specs = []
+    for r in rings:
+        a = math.radians(70 + 90)    # main entrance arm, facing the western road and car park
+        label = {"csmath": "Computer Science & Math College", "engineering": "Engineering College"}[r["key"]]
+        place_specs.append((label, (r["center"][0] + math.cos(a) * 72, r["center"][1] + math.sin(a) * 72), "college"))
+    place_label = {"Presidency of the University": "Presidency", "Science Halls & Continuing Education": "Science Halls",
+                   "Jabir ibn Hayyan Medical University": "Jabir ibn Hayyan University"}
+    order = {"presidency": 0, "college": 1, "library": 2, "deanship": 3, "clinic": 4, "guest": 5, "cafe": 6, "office": 7, "dorm": 8}
+    for b in sorted((b for b in buildings if b["name"]), key=lambda b: order.get(b["name"][2], 9)):
+        name, _, kind = b["name"]
+        if kind in ("dorm", "office") or name in ("Arts Library", "Arts Cafeteria", "Science Cafeteria"):
+            continue
+        label = place_label.get(name) or (name.replace("College of ", "") + " College" if name.startswith("College of ") else name)
+        toward = local(32.0245668, 44.3746682) if b["id"] == 848886711 else None   # the Presidency faces its fountain garden
+        place_specs.append((label, entrance(b["pts"], toward), kind))
+    dorm = next((b for b in buildings if b["id"] == 848886702), None)
+    if dorm:
+        place_specs.append(("Student Dormitories", entrance(dorm["pts"]), "dorm"))
+    place_specs.append(("Sports Stadium", (-190, 350), "sport"))
+
+    special = {find(key(main_gate)), find(key(forecourt_end))} | {find(key(p)) for p in gate_points}
+    places = {}                    # node → place label
+    place_points = {}
+    for label, point, kind in place_specs:
+        hit = nearest_on_roads(point, {pair: e for pair, e in edges.items() if e["width"] != STREET_HALF_WIDTH})
+        if not hit or hit[0] > 200:
+            continue
+        _, pair, i, q = hit
+        current = {n for pr in edges for n in pr}
+        near = min(current, key=lambda n: math.dist(node_pos[n], q))
+        if math.dist(node_pos[near], q) < 16:
+            if near in special or near in places:
+                continue
+            places[near] = label
+            place_points[label] = point
+            continue
+        a, b = pair
+        edge = edges.pop(pair)
+        path = edge["path"]
+        k = key(q)
+        node_pos[k] = q
+        parent[k] = k
+        for end, piece in ((a, path[:i] + [q]), (b, [q] + path[i:])):
+            sub = tuple(sorted((end, k)))
+            oriented = piece if end == a else piece
+            # `piece` runs a→q for the first part and q→b for the second.
+            if end == a and sub[0] != a:
+                oriented = piece[::-1]
+            if end == b and sub[0] != k:
+                oriented = piece[::-1]
+            edges[sub] = {"path": oriented, "length": polyline_length(oriented), "width": edge["width"]}
+        places[k] = label
+        place_points[label] = point
+    used_nodes = sorted({n for pair in edges for n in pair})
+
+    # ------------------------------------------------------- gates on the fence
     def side_of_campus(p):
         angle = math.degrees(math.atan2(p[1] - 150, p[0])) % 360
         return ["East", "North-East", "North", "North-West", "West", "South-West", "South", "South-East"][int((angle + 22.5) // 45) % 8]
@@ -500,74 +601,59 @@ def main():
         a, b = fence[best - 1], fence[best]
         g["fenceAngle"] = math.atan2(b[1] - a[1], b[0] - a[0])
 
-    # ------------------------------------------------------- node naming
-    landmarks = [("Main Gate", main_gate), ("Kufa Street", forecourt_end)]
-    for r in rings:
-        landmarks.append(({"csmath": "CS & Math College", "engineering": "Engineering College"}[r["key"]], r["center"]))
-    short = {"Presidency of the University": "Presidency", "Science Halls & Continuing Education": "Science Halls",
-             "Jabir ibn Hayyan Medical University": "Jabir ibn Hayyan University"}
-    for b in buildings:
-        if b["name"] and not b["name"][0].startswith("Dormitory Block") and b["name"][2] != "cafe":
-            label = short.get(b["name"][0], b["name"][0].replace("College of ", "") + (" College" if b["name"][0].startswith("College of") else ""))
-            landmarks.append((label, centroid(b["pts"])))
-    landmarks += [("Dormitories", (215, 700)), ("Sports Stadium", (-190, 350)), ("Great Garden", (223, -250)),
-                  ("Arts Park", (169, 331)), ("North Campus", (-330, 1350)), ("Date Palm Grove", (330, 300))]
+    # -------------------------------------------------------------- naming
+    # Places keep their own names; other junctions are named after the nearest
+    # place ("Science junction"), roundabouts likewise; no city names.
+    short = lambda label: label.replace("Computer Science & Math College", "CS & Math").replace(" College", "")
+    anchors = [(label, node_pos[node]) for node, label in places.items()] + [("Main Gate", main_gate)]
     for r in roundabouts:
-        nearest = min(landmarks, key=lambda l: math.dist(l[1], r["center"]))[0]
-        r["name"] = f"{nearest} Roundabout"
-
-    compass = lambda dx, dy: ("north" if dy > 0 else "south") if abs(dy) > abs(dx) else ("east" if dx > 0 else "west")
+        r["name"] = f"{short(min(anchors, key=lambda l: math.dist(l[1], r['center']))[0])} roundabout"
+    eight = ["east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east"]
     names = {}
     for node in used_nodes:
         p = node_pos[node]
         if node == find(key(main_gate)):
             names[node] = "Main Gate"
-            continue
-        if node == find(key(forecourt_end)):
-            names[node] = "Kufa Street · Main Gate"
-            continue
-        on_street = any(node in pair and edge["width"] == STREET_HALF_WIDTH for pair, edge in edges.items())
-        if on_street:
-            names[node] = "Kufa Street → Najaf" if p[0] < forecourt_end[0] else "Kufa Street → Kufa"
-            continue
-        if node in gate_nodes:
+        elif node == find(key(forecourt_end)):
+            names[node] = "Main Gate forecourt"
+        elif any(node in pair and edge["width"] == STREET_HALF_WIDTH for pair, edge in edges.items()):
+            names[node] = "Kufa Street (west)" if p[0] < forecourt_end[0] else "Kufa Street (east)"
+        elif node in gate_nodes:
             names[node] = gate_nodes[node]
-            continue
-        ring = next((r for r in roundabouts if any(find(k) == node for k in r["keys"] if k in parent)), None)
-        if ring:
-            bearing = math.degrees(math.atan2(p[1] - ring["center"][1], p[0] - ring["center"][0])) % 360
-            side = ["east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east"][int((bearing + 22.5) // 45) % 8]
-            names[node] = f"{ring['name']} ({side})"
-            continue
-        label, where = min(landmarks, key=lambda l: math.dist(l[1], p))
-        names[node] = label if math.dist(where, p) < 170 else f"Road near {label}"
+        elif node in places:
+            names[node] = places[node]
+        else:
+            ring = next((r for r in roundabouts if any(k in parent and find(k) == node for k in r["keys"])), None)
+            if ring:
+                bearing = math.degrees(math.atan2(p[1] - ring["center"][1], p[0] - ring["center"][0])) % 360
+                names[node] = f"{ring['name']} ({eight[int((bearing + 22.5) // 45) % 8]})"
+            else:
+                label, where = min(anchors, key=lambda l: math.dist(l[1], p))
+                dead_end = sum(node in pair for pair in edges) == 1
+                names[node] = (f"{short(label)} junction" if math.dist(where, p) < 260
+                               else "North campus road end" if dead_end else "North campus junction")
 
-    # De-duplicate with compass suffixes, then numbers.
+    # De-duplicate junction names with compass suffixes, then numbers.
     by_name = defaultdict(list)
     for node, label in names.items():
         by_name[label].append(node)
     for label, members in by_name.items():
         if len(members) == 1:
             continue
-        anchor = next((w for l, w in landmarks if l == label), centroid([node_pos[m] for m in members]))
+        anchor = centroid([node_pos[m] for m in members])
         used = set()
         for m in sorted(members, key=lambda m: -math.dist(node_pos[m], anchor)):
             dx, dy = node_pos[m][0] - anchor[0], node_pos[m][1] - anchor[1]
             direction = ("north" if dy > 0 else "south") if abs(dy) > abs(dx) else ("east" if dx > 0 else "west")
-            candidate = f"{label} {2 + len(used)}" if label.endswith(")") else f"{label} ({direction})"
-            n = 2
+            base = label[:-1] + f", {direction})" if label.endswith(")") else f"{label} ({direction})"
+            candidate, n = base, 2
             while candidate in used:
-                candidate = f"{label} ({direction} {n})"
+                candidate = base[:-1] + f" {n})"
                 n += 1
             used.add(candidate)
             names[m] = candidate
-    # A college label without a suffix is the closest junction to that landmark.
-    for label, members in by_name.items():
-        if len(members) > 1:
-            anchor = next((w for l, w in landmarks if l == label), None)
-            if anchor:
-                closest = min(members, key=lambda m: math.dist(node_pos[m], anchor))
-                names[closest] = label
+    place_names = [places[n] for n in used_nodes if n in places]
+    gate_names = ["Main Gate"] + sorted(gate_nodes.values())
 
     # ----------------------------------------------------------- output
     def norm(p):
@@ -596,7 +682,8 @@ def main():
         },
         "size": size,
         "start": "Main Gate",
-        "goal": "CS & Math College",
+        "goal": "Computer Science & Math College",
+        "places": sorted(place_names, key=lambda n: (0 if n.endswith("College") else 1, n)) + gate_names,
         "junctionRadius": 8,
         "graph": {"nodes": graph_nodes, "roads": roads},
         "fence": [game(p) for p in fence],
@@ -615,11 +702,12 @@ def main():
         "streets": streets,
     }
     assert data["goal"] in graph_nodes and data["start"] in graph_nodes, sorted(graph_nodes)
+    assert all(p in graph_nodes for p in data["places"]), data["places"]
     OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
     print(f"wrote {OUT.relative_to(ROOT)}: {len(graph_nodes)} junctions, {len(roads)} roads "
           f"({sum(r['cost'] for r in roads) / 1000:.1f} km), {len(buildings)} buildings, "
           f"{len(areas)} areas, {len(footways)} footpaths, {len(gates)} gates, size {size} m; "
-          f"{len(surroundings)} neighbourhood buildings, {len(streets)} streets")
+          f"{len(surroundings)} neighbourhood buildings, {len(streets)} streets; {len(place_names)} places")
 
 
 def segment_closest(p, a, b):

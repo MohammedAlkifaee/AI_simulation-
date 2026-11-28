@@ -1,6 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { canvasTexture, tiledMaterial } from './materials.mjs';
-import { seededRandom } from './world-layout.mjs';
+import { canvasTexture, seededRandom, tiledMaterial } from './materials.mjs';
 import { BAY, FLOOR } from './campus-geometry.mjs';
 
 // Real-scale surfaces for the Kufa campus. One facade texture tile is one
@@ -9,19 +8,25 @@ import { BAY, FLOOR } from './campus-geometry.mjs';
 const PX = 512;
 const sx = PX / BAY, sy = PX / FLOOR;
 
-function bricks(ctx, random, { base = [216, 186, 128], mortar = '#cbb790', course = .075, length = .25, from = 0, to = PX, jitter = 16 } = {}) {
-  ctx.fillStyle = mortar; ctx.fillRect(0, from, PX, to - from);
+// Every facade is painted twice from the same layout: once in colour, and once
+// as a height field (mortar and windows recessed, sills and lintels proud) that
+// becomes a normal map, so low sun picks out the brick relief.
+const gray = h => { const v = Math.round(Math.max(0, Math.min(1, h)) * 255); return `rgb(${v},${v},${v})`; };
+
+function bricks(ctx, random, H, { base = [216, 186, 128], mortar = '#cbb790', course = .075, length = .25, from = 0, to = PX, jitter = 16 } = {}) {
+  ctx.fillStyle = H ? gray(.32) : mortar; ctx.fillRect(0, from, PX, to - from);
   const rowHeight = course * sy, brickWidth = length * sx;
   for (let y = from, row = 0; y < to; y += rowHeight, row++) {
     for (let x = -(row % 2) * brickWidth / 2; x < PX; x += brickWidth) {
       const j = (random() - .5) * jitter;
-      ctx.fillStyle = `rgb(${base[0] + j},${base[1] + j * .9},${base[2] + j * .7})`;
+      ctx.fillStyle = H ? gray(.6 + j / 200) : `rgb(${base[0] + j},${base[1] + j * .9},${base[2] + j * .7})`;
       ctx.fillRect(x + 1, y + 1, brickWidth - 2, rowHeight - 1.6);
     }
   }
 }
 
-function glassGradient(ctx, x, y, w, h, top, bottom) {
+function glassGradient(ctx, x, y, w, h, top, bottom, H) {
+  if (H) { ctx.fillStyle = gray(.08); ctx.fillRect(x, y, w, h); return; }
   const g = ctx.createLinearGradient(x, y, x + w * .6, y + h);
   g.addColorStop(0, top); g.addColorStop(.45, bottom); g.addColorStop(.55, top); g.addColorStop(1, bottom);
   ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
@@ -35,81 +40,192 @@ function pointedArch(ctx, x, y, w, h) {
   ctx.lineTo(x + w, y); ctx.closePath();
 }
 
+/** Dust and rain streaks under sills and a dusty base: weathering in colour mode only. */
+function weather(ctx, random, H, sills) {
+  if (H) return;
+  for (const [x0, x1, y] of sills) for (let x = x0; x < x1; x += 3 + random() * 6) {
+    ctx.fillStyle = `rgba(90,70,45,${.03 + random() * .05})`; ctx.fillRect(x, y, 2 + random() * 3, 30 + random() * 90);
+  }
+  const dust = ctx.createLinearGradient(0, PX * .7, 0, PX);
+  dust.addColorStop(0, 'rgba(150,120,80,0)'); dust.addColorStop(1, 'rgba(150,120,80,.12)');
+  ctx.fillStyle = dust; ctx.fillRect(0, PX * .7, PX, PX * .3);
+}
+
 const facadePainters = {
   // Yellow Iraqi brick, aluminium windows with cream concrete lintels and sills.
-  brick(ctx, random) {
-    bricks(ctx, random);
+  brick(ctx, random, H) {
+    const c = (color, height) => H ? gray(height) : color;
+    bricks(ctx, random, H);
     const pier = .32 * sx;
-    ctx.fillStyle = '#00000012'; ctx.fillRect(0, 0, pier, PX); ctx.fillRect(PX - pier, 0, pier, PX);
-    ctx.fillStyle = '#ffffff10'; ctx.fillRect(pier - 3, 0, 3, PX);
+    if (!H) { ctx.fillStyle = '#00000012'; ctx.fillRect(0, 0, pier, PX); ctx.fillRect(PX - pier, 0, pier, PX); ctx.fillStyle = '#ffffff10'; ctx.fillRect(pier - 3, 0, 3, PX); }
     const wx = .85 * sx, ww = 1.7 * sx, top = (FLOOR - 2.95) * sy, bottom = (FLOOR - .95) * sy;
-    ctx.fillStyle = '#7b6a4f'; ctx.fillRect(wx - 6, top - 6, ww + 12, bottom - top + 10);   // reveal shadow
-    glassGradient(ctx, wx, top, ww, bottom - top, '#56707b', '#22333c');
-    ctx.fillStyle = '#d7d6cc';
+    ctx.fillStyle = c('#7b6a4f', .16); ctx.fillRect(wx - 6, top - 6, ww + 12, bottom - top + 10);   // reveal
+    glassGradient(ctx, wx, top, ww, bottom - top, '#56707b', '#22333c', H);
+    ctx.fillStyle = c('#d7d6cc', .3);
     for (const x of [wx, wx + ww / 2 - 3, wx + ww - 7]) ctx.fillRect(x, top, 7, bottom - top);
     ctx.fillRect(wx, top, ww, 7); ctx.fillRect(wx, top + (bottom - top) * .3, ww, 6); ctx.fillRect(wx, bottom - 7, ww, 7);
-    ctx.fillStyle = '#e8dfc8'; ctx.fillRect(wx - 16, top - 30, ww + 32, 24);          // lintel
-    ctx.fillRect(wx - 12, bottom, ww + 24, 14);                                         // sill
-    ctx.fillStyle = '#00000022'; ctx.fillRect(wx - 12, bottom + 14, ww + 24, 6);
-    ctx.fillStyle = '#e9e0cb'; ctx.fillRect(0, PX - .3 * sy, PX, .3 * sy);              // floor band
-    ctx.fillStyle = '#0000001c'; ctx.fillRect(0, PX - .3 * sy, PX, 3);
+    ctx.fillStyle = c('#e8dfc8', .82); ctx.fillRect(wx - 16, top - 30, ww + 32, 24);           // lintel
+    ctx.fillStyle = c('#e8dfc8', .9); ctx.fillRect(wx - 12, bottom, ww + 24, 14);               // sill
+    if (!H) { ctx.fillStyle = '#00000022'; ctx.fillRect(wx - 12, bottom + 14, ww + 24, 6); }
+    weather(ctx, random, H, [[wx - 10, wx + ww + 10, bottom + 14]]);
+    ctx.fillStyle = c('#e9e0cb', .74); ctx.fillRect(0, PX - .3 * sy, PX, .3 * sy);             // floor band
+    if (!H) { ctx.fillStyle = '#0000001c'; ctx.fillRect(0, PX - .3 * sy, PX, 3); }
   },
   // Cream stone with tall pointed-arch windows and blue glazing (Presidency style).
-  stone(ctx, random) {
-    ctx.fillStyle = '#e4d6b9'; ctx.fillRect(0, 0, PX, PX);
+  stone(ctx, random, H) {
+    const c = (color, height) => H ? gray(height) : color;
+    ctx.fillStyle = c('#e4d6b9', .34); ctx.fillRect(0, 0, PX, PX);
     for (let y = 0, row = 0; y < PX; y += .38 * sy, row++) {
       for (let x = -(row % 2) * .4 * sx; x < PX; x += .8 * sx) {
         const j = (random() - .5) * 12;
-        ctx.fillStyle = `rgb(${228 + j},${214 + j},${185 + j})`; ctx.fillRect(x + 1.5, y + 1.5, .8 * sx - 3, .38 * sy - 3);
+        ctx.fillStyle = H ? gray(.58 + j / 150) : `rgb(${228 + j},${214 + j},${185 + j})`; ctx.fillRect(x + 1.5, y + 1.5, .8 * sx - 3, .38 * sy - 3);
       }
     }
     const wx = 1.0 * sx, ww = 1.4 * sx, base = (FLOOR - .7) * sy, height = 2.75 * sy;
-    ctx.fillStyle = '#cbb894'; pointedArch(ctx, wx - 14, base + 10, ww + 28, height + 26); ctx.fill();
+    ctx.fillStyle = c('#cbb894', .8); pointedArch(ctx, wx - 14, base + 10, ww + 28, height + 26); ctx.fill();
     ctx.save(); pointedArch(ctx, wx, base, ww, height); ctx.clip();
-    glassGradient(ctx, wx, base - height, ww, height, '#3c74a3', '#123a5e');
-    ctx.fillStyle = '#c9b07a';
+    glassGradient(ctx, wx, base - height, ww, height, '#3c74a3', '#123a5e', H);
+    ctx.fillStyle = c('#c9b07a', .3);
     ctx.fillRect(wx + ww / 2 - 3, base - height, 6, height);
     for (const f of [.3, .55, .78]) ctx.fillRect(wx, base - height * f, ww, 5);
     ctx.restore();
-    ctx.fillStyle = '#efe5cf'; ctx.fillRect(0, PX - .32 * sy, PX, .32 * sy);
+    weather(ctx, random, H, [[wx - 12, wx + ww + 12, base + 12]]);
+    ctx.fillStyle = c('#efe5cf', .76); ctx.fillRect(0, PX - .32 * sy, PX, .32 * sy);
   },
   // Student housing: rendered blockwork, square windows and split air-conditioner units.
-  dorm(ctx, random) {
-    ctx.fillStyle = '#dccbab'; ctx.fillRect(0, 0, PX, PX);
-    for (let i = 0; i < 2500; i++) { ctx.fillStyle = random() > .5 ? '#ffffff12' : '#00000010'; ctx.fillRect(random() * PX, random() * PX, 2, 2); }
+  dorm(ctx, random, H) {
+    const c = (color, height) => H ? gray(height) : color;
+    ctx.fillStyle = c('#dccbab', .55); ctx.fillRect(0, 0, PX, PX);
+    for (let i = 0; i < 2500; i++) { ctx.fillStyle = H ? gray(.5 + random() * .1) : random() > .5 ? '#ffffff12' : '#00000010'; ctx.fillRect(random() * PX, random() * PX, 2, 2); }
     const wx = .95 * sx, ww = 1.5 * sx, top = (FLOOR - 2.55) * sy, bottom = (FLOOR - 1.0) * sy;
-    ctx.fillStyle = '#bba987'; ctx.fillRect(wx - 10, top - 10, ww + 20, bottom - top + 20);
-    glassGradient(ctx, wx, top, ww, bottom - top, '#5c727c', '#26353d');
-    ctx.fillStyle = '#e8e8e2'; ctx.fillRect(wx + ww / 2 - 3, top, 6, bottom - top);
-    ctx.fillStyle = '#f2f1ec'; ctx.fillRect(wx + ww + 18, bottom - 70, 82, 56);         // AC unit
-    ctx.fillStyle = '#9aa0a0'; ctx.beginPath(); ctx.arc(wx + ww + 50, bottom - 42, 19, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#c7b28d'; ctx.fillRect(0, PX - .25 * sy, PX, .25 * sy);
+    ctx.fillStyle = c('#bba987', .25); ctx.fillRect(wx - 10, top - 10, ww + 20, bottom - top + 20);
+    glassGradient(ctx, wx, top, ww, bottom - top, '#5c727c', '#26353d', H);
+    ctx.fillStyle = c('#e8e8e2', .32); ctx.fillRect(wx + ww / 2 - 3, top, 6, bottom - top);
+    ctx.fillStyle = c('#f2f1ec', .95); ctx.fillRect(wx + ww + 18, bottom - 70, 82, 56);         // AC unit
+    ctx.fillStyle = c('#9aa0a0', .7); ctx.beginPath(); ctx.arc(wx + ww + 50, bottom - 42, 19, 0, Math.PI * 2); ctx.fill();
+    weather(ctx, random, H, [[wx - 10, wx + ww + 10, bottom + 10], [wx + ww + 20, wx + ww + 98, bottom - 14]]);
+    ctx.fillStyle = c('#c7b28d', .7); ctx.fillRect(0, PX - .25 * sy, PX, .25 * sy);
   },
   // Najaf houses: light render tinted per building, barred windows.
-  house(ctx, random) {
-    ctx.fillStyle = '#f2efe8'; ctx.fillRect(0, 0, PX, PX);
-    for (let i = 0; i < 2000; i++) { ctx.fillStyle = random() > .5 ? '#ffffff18' : '#0000000c'; ctx.fillRect(random() * PX, random() * PX, 2, 2); }
-    if (random() > .2) {
-      const wx = 1.1 * sx, ww = 1.2 * sx, top = (FLOOR - 2.4) * sy, bottom = (FLOOR - 1.1) * sy;
-      ctx.fillStyle = '#c9c3b7'; ctx.fillRect(wx - 8, top - 8, ww + 16, bottom - top + 16);
-      glassGradient(ctx, wx, top, ww, bottom - top, '#5a6a70', '#2c383d');
-      ctx.fillStyle = '#3a3a38';
-      for (let x = wx + 12; x < wx + ww; x += 22) ctx.fillRect(x, top, 4, bottom - top);
-      ctx.fillRect(wx, top + (bottom - top) / 2, ww, 4);
-    }
-    ctx.fillStyle = '#d6d0c4'; ctx.fillRect(0, PX - .22 * sy, PX, .22 * sy);
+  house(ctx, random, H) {
+    const c = (color, height) => H ? gray(height) : color;
+    ctx.fillStyle = c('#f2efe8', .55); ctx.fillRect(0, 0, PX, PX);
+    for (let i = 0; i < 2000; i++) { ctx.fillStyle = H ? gray(.5 + random() * .1) : random() > .5 ? '#ffffff18' : '#0000000c'; ctx.fillRect(random() * PX, random() * PX, 2, 2); }
+    const wx = 1.1 * sx, ww = 1.2 * sx, top = (FLOOR - 2.4) * sy, bottom = (FLOOR - 1.1) * sy;
+    ctx.fillStyle = c('#c9c3b7', .25); ctx.fillRect(wx - 8, top - 8, ww + 16, bottom - top + 16);
+    glassGradient(ctx, wx, top, ww, bottom - top, '#5a6a70', '#2c383d', H);
+    ctx.fillStyle = c('#3a3a38', .45);
+    for (let x = wx + 12; x < wx + ww; x += 22) ctx.fillRect(x, top, 4, bottom - top);
+    ctx.fillRect(wx, top + (bottom - top) / 2, ww, 4);
+    weather(ctx, random, H, [[wx - 8, wx + ww + 8, bottom + 8]]);
+    ctx.fillStyle = c('#d6d0c4', .68); ctx.fillRect(0, PX - .22 * sy, PX, .22 * sy);
   },
-  plainBrick(ctx, random) {
-    bricks(ctx, random);
-    ctx.fillStyle = '#ece3cf'; ctx.fillRect(0, 0, PX, .1 * sy);
+  plainBrick(ctx, random, H) {
+    bricks(ctx, random, H);
+    ctx.fillStyle = H ? gray(.75) : '#ece3cf'; ctx.fillRect(0, 0, PX, .1 * sy);
   },
 };
 
 function facadeTexture(kind) {
-  const texture = canvasTexture(PX, PX, (ctx) => facadePainters[kind](ctx, seededRandom(kind.length * 977)));
+  const texture = canvasTexture(PX, PX, (ctx) => facadePainters[kind](ctx, seededRandom(kind.length * 977), false));
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.anisotropy = 8;
   return texture;
+}
+
+/** Height field → tangent-space normal map (OpenGL convention, as three.js expects). */
+export function normalTexture(paintHeight, size = PX, strength = 2.4) {
+  const heightCanvas = document.createElement('canvas'); heightCanvas.width = heightCanvas.height = size;
+  const hctx = heightCanvas.getContext('2d');
+  paintHeight(hctx, size);
+  const src = hctx.getImageData(0, 0, size, size).data;
+  const h = (x, y) => src[(((y + size) % size) * size + ((x + size) % size)) * 4] / 255;
+  const texture = canvasTexture(size, size, (ctx) => {
+    const out = ctx.createImageData(size, size);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const dx = h(x + 1, y) - h(x - 1, y), dy = h(x, y + 1) - h(x, y - 1);
+      let nx = -dx * strength, ny = dy * strength;
+      const len = Math.hypot(nx, ny, 1); nx /= len; ny /= len;
+      const i = (y * size + x) * 4;
+      out.data[i] = (nx * .5 + .5) * 255; out.data[i + 1] = (ny * .5 + .5) * 255; out.data[i + 2] = (1 / len * .5 + .5) * 255; out.data[i + 3] = 255;
+    }
+    ctx.putImageData(out, 0, 0);
+  });
+  texture.colorSpace = THREE.NoColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+function facadeNormals(kind) {
+  return normalTexture((ctx) => facadePainters[kind](ctx, seededRandom(kind.length * 977), true));
+}
+
+/** Sun-bleached Najaf sand: soft drifts, pebbles and wind ripples (1 tile = 16 m). */
+function sandTexture() {
+  const random = seededRandom(31);
+  return canvasTexture(1024, 1024, (ctx, w, h) => {
+    ctx.fillStyle = '#c7ad86'; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 90; i++) {
+      const x = random() * w, y = random() * h, r = 40 + random() * 160, light = random() > .5;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, light ? 'rgba(232,214,180,.35)' : 'rgba(150,120,85,.22)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 260; i++) {
+      const y = random() * h, x = random() * w, len = 40 + random() * 120;
+      ctx.strokeStyle = `rgba(240,225,195,${.08 + random() * .12})`;
+      ctx.beginPath(); ctx.moveTo(x, y);
+      for (let t = 0; t <= len; t += 8) ctx.lineTo(x + t, y + Math.sin(t * .09 + i) * 3);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 60000; i++) {
+      ctx.fillStyle = random() > .5 ? `rgba(255,248,230,${random() * .18})` : `rgba(80,60,35,${random() * .16})`;
+      ctx.fillRect(random() * w, random() * h, 1 + random() * 1.5, 1 + random() * 1.5);
+    }
+    for (let i = 0; i < 700; i++) {
+      ctx.fillStyle = `rgba(${90 + random() * 60},${80 + random() * 50},${60 + random() * 40},.6)`;
+      ctx.beginPath(); ctx.arc(random() * w, random() * h, 1 + random() * 2.5, 0, Math.PI * 2); ctx.fill();
+    }
+  });
+}
+
+/** Worn asphalt: aggregate, patch repairs, cracks and oil stains (1 tile = 9 m). */
+function asphaltTexture() {
+  const random = seededRandom(47);
+  return canvasTexture(1024, 1024, (ctx, w, h) => {
+    ctx.fillStyle = '#3c3f41'; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 14; i++) {
+      ctx.fillStyle = random() > .5 ? 'rgba(20,22,24,.25)' : 'rgba(90,92,90,.16)';
+      ctx.fillRect(random() * w, random() * h, 80 + random() * 260, 50 + random() * 160);
+    }
+    for (let i = 0; i < 90000; i++) {
+      const v = random();
+      ctx.fillStyle = v > .7 ? `rgba(200,198,190,${random() * .35})` : `rgba(10,12,14,${random() * .3})`;
+      ctx.fillRect(random() * w, random() * h, 1 + random() * 1.6, 1 + random() * 1.6);
+    }
+    ctx.strokeStyle = 'rgba(15,16,18,.65)'; ctx.lineWidth = 1.6;
+    for (let i = 0; i < 18; i++) {
+      let x = random() * w, y = random() * h; ctx.beginPath(); ctx.moveTo(x, y);
+      for (let k = 0; k < 8; k++) { x += (random() - .5) * 60; y += (random() - .3) * 40; ctx.lineTo(x, y); }
+      ctx.stroke();
+    }
+    for (let i = 0; i < 10; i++) {
+      const x = random() * w, y = random() * h, r = 10 + random() * 30;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(8,8,10,.45)'); g.addColorStop(1, 'rgba(8,8,10,0)');
+      ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+  });
+}
+
+/** Soft ground darkening where walls meet the ground (v = 0 at the wall). */
+function contactTexture() {
+  return canvasTexture(16, 128, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, h, 0, 0);
+    g.addColorStop(0, 'rgba(255,255,255,.55)'); g.addColorStop(.35, 'rgba(255,255,255,.22)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.clearRect(0, 0, w, h); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  });
 }
 
 function noiseTexture(base, specks, size = 512, seed = 7, extra) {
@@ -128,7 +244,9 @@ function noiseTexture(base, specks, size = 512, seed = 7, extra) {
 export function createCampusMaterials(base) {
   const keep = m => { m.userData.persistent = true; return m; };
   const std = (color, other = {}) => keep(new THREE.MeshStandardMaterial({ color, roughness: .8, ...other }));
-  const facade = (kind, options = {}) => keep(new THREE.MeshStandardMaterial({ map: facadeTexture(kind), roughness: .82, ...options }));
+  const facade = (kind, options = {}) => keep(new THREE.MeshStandardMaterial({
+    map: facadeTexture(kind), normalMap: facadeNormals(kind), normalScale: new THREE.Vector2(1.1, 1.1), roughness: .86, ...options,
+  }));
   // Real-scale bricks: 7.5 cm courses on a 1.5 m world tile.
   const brickTexture = canvasTexture(512, 512, ctx => {
     const random = seededRandom(5);
@@ -146,7 +264,13 @@ export function createCampusMaterials(base) {
     cream: keep(tiledMaterial(noiseTexture('#ddd0b4', 9000, 512, 11), 4)),
     whitePlaster: keep(tiledMaterial(noiseTexture('#ebe8df', 7000, 512, 12), 4)),
     roofDeck: keep(tiledMaterial(noiseTexture('#b5ab97', 14000, 512, 13), 5)),
-    sand: keep(tiledMaterial(noiseTexture('#c9b089', 40000, 512, 14), 9)),
+    sand: keep(tiledMaterial(sandTexture(), 16)),
+    roadAsphalt: keep(tiledMaterial(asphaltTexture(), 9, { roughness: .95 })),
+    plinth: keep(tiledMaterial(noiseTexture('#b3a385', 12000, 512, 21, (ctx, w, h) => {
+      ctx.strokeStyle = '#8f8064'; ctx.lineWidth = 3;
+      for (let x = 0; x <= w; x += w / 4) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+    }), 2.4)),
+    contactShadow: keep(new THREE.MeshBasicMaterial({ map: contactTexture(), color: '#000000', transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })),
     campusGrass: keep(tiledMaterial(noiseTexture('#6f8a4a', 40000, 512, 15, (ctx, w, h, random) => {
       for (let i = 0; i < 9000; i++) { ctx.fillStyle = `rgba(${60 + random() * 60},${100 + random() * 50},40,.35)`; ctx.fillRect(random() * w, random() * h, 1, 3 + random() * 5); }
     }), 6)),

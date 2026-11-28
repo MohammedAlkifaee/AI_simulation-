@@ -36,7 +36,15 @@ test('campus landmarks: fenced, gated, with the CS & Math college and its twin',
   const names = campus.buildings.filter(b => b.name).map(b => b.name);
   for (const name of ['Presidency of the University', 'College of Science', 'College of Pharmacy', 'Central Library', 'Engineering Deanship']) assert.ok(names.includes(name), name);
   assert.equal(campus.start, 'Main Gate');
-  assert.equal(campus.goal, 'CS & Math College');
+  assert.equal(campus.goal, 'Computer Science & Math College');
+});
+
+test('places: the colleges are the stops, and no city names remain', () => {
+  const places = world.places;
+  for (const name of ['Computer Science & Math College', 'Engineering College', 'Science College', 'Pharmacy College', 'Presidency', 'Central Library', 'Main Gate']) assert.ok(places.includes(name), name);
+  assert.ok(places.filter(p => p.endsWith('College')).length >= 10);
+  for (const place of places) assert.ok(world.nodes[place], place);
+  for (const name of Object.keys(world.nodes)) assert.doesNotMatch(name, /Najaf|Arad|Bucharest|→|Road near/);
 });
 
 /** A careful keyboard driver: follow the lane 8 m ahead, slowing for bends. */
@@ -64,12 +72,12 @@ test('every campus road can be driven in both directions, and arrival charges it
   assert.deepEqual(failures, []);
 });
 
-test('the default trip from the Main Gate reaches the CS & Math College', () => {
+test('the default trip from the Main Gate reaches the Computer Science & Math College', () => {
   const path = ['Main Gate'];
   // Follow the server's shortest path, one junction at a time.
-  const route = JSON.parse(execFileSync('python3', ['-c', 'import json; from driving_server import compare_routes; print(json.dumps(compare_routes("kufa", "Main Gate", "CS & Math College")))'], { cwd: root, encoding: 'utf8' }));
+  const route = JSON.parse(execFileSync('python3', ['-c', 'import json; from driving_server import compare_routes; print(json.dumps(compare_routes("kufa", "Main Gate", "Computer Science & Math College")))'], { cwd: root, encoding: 'utf8' }));
   const best = route.results.find(r => r.algorithm === 'A*');
-  assert.equal(best.path.at(-1), 'CS & Math College');
+  assert.equal(best.path.at(-1), 'Computer Science & Math College');
   let total = 0;
   for (let i = 0; i < best.path.length - 1; i++) {
     const { car } = drive(best.path[i], best.path[i + 1]);

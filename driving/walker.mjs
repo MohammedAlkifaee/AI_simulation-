@@ -143,7 +143,8 @@ export class Walker {
     let dx = -Math.sin(cameraYaw) * forward + Math.cos(cameraYaw) * strafe;
     let dz = -Math.cos(cameraYaw) * forward - Math.sin(cameraYaw) * strafe;
     const magnitude = Math.hypot(dx, dz);
-    const target = magnitude ? (input.run ? RUN_SPEED : WALK_SPEED) : 0;
+    // `pace` (m/s) lets a companion match the leader's speed exactly.
+    const target = magnitude ? (input.pace ?? (input.run ? RUN_SPEED : WALK_SPEED)) : 0;
     this.speed += (target - this.speed) * Math.min(1, dt * 10);
     this.moving = this.speed > 0.15;
     if (magnitude) {
@@ -161,7 +162,7 @@ export class Walker {
         this.z += this.direction.z * distance / steps;
         this.collision?.resolve(this);
       }
-      this.phase += distance * (input.run ? 2.2 : 2.9);
+      this.phase += distance * (this.speed > 3.2 ? 2.2 : 2.9);
     }
     return this;
   }
@@ -186,6 +187,13 @@ export function driverDoor(car) {
   const left = { x: -Math.cos(car.yaw), z: Math.sin(car.yaw) };
   const forward = { x: -Math.sin(car.yaw), z: -Math.cos(car.yaw) };
   return { x: car.x + left.x * 1.75 + forward.x * 0.35, z: car.z + left.z * 1.75 + forward.z * 0.35 };
+}
+
+/** Where the front passenger steps out: beside the front-right door. */
+export function passengerDoor(car) {
+  const right = { x: Math.cos(car.yaw), z: -Math.sin(car.yaw) };
+  const forward = { x: -Math.sin(car.yaw), z: -Math.cos(car.yaw) };
+  return { x: car.x + right.x * 1.75 + forward.x * 0.35, z: car.z + right.z * 1.75 + forward.z * 0.35 };
 }
 
 export function canEnter(walker, car) {

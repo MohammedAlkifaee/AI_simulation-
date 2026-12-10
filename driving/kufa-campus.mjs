@@ -2,9 +2,9 @@ import * as THREE from './vendor/three.module.min.js';
 import { MeshBatch, seededRandom, signTexture } from './materials.mjs';
 import { distance, worldGeometry } from './physics.mjs';
 import { CollisionWorld } from './walker.mjs';
-import { createCampusMaterials } from './campus-materials.mjs';
-import { Collector, FLOOR, centroidOf, inflate, insidePolygon, mergeGeometries, outwardNormals, polygonArea, scatterInside, toPoints } from './campus-geometry.mjs';
-import { buildRingCollege, buildMainGate, decoratePresidency, glassDome, addFlag } from './kufa-landmarks.mjs';
+import { TWO_STOREY, createCampusMaterials } from './campus-materials.mjs';
+import { Collector, FLOOR, centroidOf, gableRoof, inflate, insidePolygon, mergeGeometries, outwardNormals, polygonArea, scatterInside, toPoints } from './campus-geometry.mjs';
+import { archBand, buildRingCollege, buildMainGate, decoratePresidency, glassDome, addFlag, pointedArchShape } from './kufa-landmarks.mjs';
 
 // The University of Kufa main campus in Najaf at real scale, assembled from
 // driving/assets/kufa-campus.json (OpenStreetMap + satellite measurements).
@@ -26,6 +26,31 @@ const RING_TEXT = {
   engineering: { signEnglish: 'Faculty of Engineering', monumentEnglish: 'FACULTY OF ENGINEERING' },
 };
 
+// Sign colours seen on each college's photographs.
+const SIGN_STYLE = {
+  arts: { background: '#2d2b29', color: '#efe4cb' },
+  medicine: { background: '#1f4f8f', color: '#ffffff' },
+  nursing: { background: '#5b3b22', color: '#f3e6c9' },
+  pharmacy: { background: '#f4efe4', color: '#1d3f73' },
+};
+
+/** Storey bands, bottom up, for each facade style (see the photographs in SOURCES.md). */
+export function facadeBands(style, levels) {
+  const top = Math.max(1, levels), band = (painter, from, to) => ({ painter, from, to });
+  let bands;
+  switch (style) {
+    case 'arts': bands = [band('brickArch', 0, 1), band('whiteRender', 1, top)]; break;
+    case 'pharmacy': bands = [band('brickArch', 0, 1), band('brickSmall', 1, top)]; break;
+    case 'medicine': bands = [band('medicine', 0, top)]; break;
+    case 'nursing': bands = top >= 3 ? [band('whiteRender', 0, top - 2), band('whiteArcade', top - 2, top)] : [band('whiteRender', 0, top)]; break;
+    case 'languages': bands = top % 2 ? [band('brick', 0, 1), band('brickArcade', 1, top)] : [band('brickArcade', 0, top)]; break;
+    case 'fortress': bands = [band('fortress', 0, top)]; break;
+    case 'science': bands = top > 1 ? [band('science', 0, top - 1), band('scienceTop', top - 1, top)] : [band('science', 0, 1)]; break;
+    default: bands = [band(style, 0, top)];
+  }
+  return bands.filter(b => b.to > b.from);
+}
+
 export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterials) {
   const m = campusMaterials || createCampusMaterials(baseMaterials);
   const group = new THREE.Group(); group.name = 'University of Kufa campus';
@@ -44,8 +69,8 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
   ground.rotation.x = -Math.PI / 2; ground.position.y = -.02; ground.receiveShadow = true; group.add(ground);
 
   // ------------------------------------------------------------- areas
-  const areaCollectors = { garden: new Collector(), pitch: new Collector(), track: new Collector(), parking: new Collector(), plaza: new Collector(), fountain: new Collector(), bus: new Collector() };
-  const areaHeight = { garden: .03, pitch: .04, track: .032, parking: .036, plaza: .046, fountain: .36, bus: .038 };
+  const areaCollectors = { garden: new Collector(), pitch: new Collector(), track: new Collector(), parking: new Collector(), plaza: new Collector(), fountain: new Collector(), bus: new Collector(), redplaza: new Collector() };
+  const areaHeight = { garden: .03, pitch: .04, track: .032, parking: .036, plaza: .046, fountain: .36, bus: .038, redplaza: .047 };
   const busStations = [];
   const rim = new Collector();
   const parkingLots = [];
@@ -63,7 +88,7 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
     if (area.kind === 'bus') busStations.push(pts);
     minimap.areas.push({ kind: area.kind, pts });
   }
-  const areaMaterial = { garden: m.campusGrass, pitch: m.turf, track: m.track, parking: m.parkingLot, plaza: m.plazaStone, fountain: m.water, bus: m.parkingLot };
+  const areaMaterial = { garden: m.campusGrass, pitch: m.turf, track: m.track, parking: m.parkingLot, plaza: m.plazaStone, fountain: m.water, bus: m.parkingLot, redplaza: m.redPaving };
   for (const [kind, collector] of Object.entries(areaCollectors)) if (!collector.empty) group.add(collector.mesh(areaMaterial[kind], { cast: false }));
   if (!rim.empty) group.add(rim.mesh(m.cream));
 
@@ -71,7 +96,7 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
   const asphalt = new MeshBatch(group, m.roadAsphalt), paint = new MeshBatch(group, baseMaterials.white);
   const curb = new MeshBatch(group, m.curb), joints = new MeshBatch(group, m.roadAsphalt, new THREE.CylinderGeometry(1, 1, 1, 28));
   const footway = new MeshBatch(group, m.plazaStone), footJoint = new MeshBatch(group, m.plazaStone, new THREE.CylinderGeometry(1, 1, 1, 12));
-  const median = new MeshBatch(group, m.median);
+  const median = new MeshBatch(group, m.median), sidewalk = new MeshBatch(group, m.sidewalk);
   const strip = (batch, a, b, width, y, height) => batch.add((a.x + b.x) / 2, y, (a.z + b.z) / 2, width, height, distance(a, b), Math.atan2(b.x - a.x, b.z - a.z));
   const offset = (a, b, s, side) => {
     const len = distance(a, b) || 1, dx = (b.x - a.x) / len, dz = (b.z - a.z) / len;
@@ -92,6 +117,8 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
       for (const side of [-1, 1]) {
         strip(paint, offset(a, b, trimStart, side * (w - .35)), offset(a, b, len - trimEnd, side * (w - .35)), .14, .07, .01);
         strip(curb, offset(a, b, trimStart, side * (w + .15)), offset(a, b, len - trimEnd, side * (w + .15)), .3, .1, .2);
+        // Paved sidewalk behind the kerb, as along the campus roads on the imagery.
+        strip(sidewalk, offset(a, b, trimStart, side * (w + 1.45)), offset(a, b, len - trimEnd, side * (w + 1.45)), 2.3, .07, .14);
       }
       if (w >= 12) {
         strip(median, offset(a, b, trimStart, 0), offset(a, b, len - trimEnd, 0), 2.4, .12, .24);
@@ -129,17 +156,49 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
       joints.add(pts[i].x, .012, pts[i].z, street.half, .02, street.half);
     }
   }
-  [asphalt, paint, curb, joints, footway, footJoint, median].forEach(b => b.flush(false));
+  roadDetails();
+  [asphalt, paint, curb, joints, footway, footJoint, median, sidewalk].forEach(b => b.flush(false));
+
+  function roadDetails() {
+    // Zebra crossings and speed bumps on both approaches to every college stop.
+    const bumpsYellow = new MeshBatch(group, m.bumpYellow), bumpsBlack = new MeshBatch(group, m.iron);
+    for (const place of data.places || []) {
+      const node = geometry.positions[place];
+      if (!node || /Gate/.test(place)) continue;
+      for (const road of geometry.roads.values()) {
+        if (road.a !== place || road.length < 34) continue;
+        const w = road.halfWidth;
+        for (const [d, kind] of [[geometry.junctionRadius + 3, 'zebra'], [geometry.junctionRadius + 9, 'bump']]) {
+          const p = road.at(d), q = road.at(d + 1), len = Math.hypot(q.x - p.x, q.z - p.z) || 1;
+          const dir = { x: (q.x - p.x) / len, z: (q.z - p.z) / len }, yaw = Math.atan2(dir.x, dir.z);
+          for (let t = -w + .9; t <= w - .9; t += kind === 'zebra' ? 1.1 : .6) {
+            const c = { x: p.x + dir.z * t, z: p.z - dir.x * t };
+            if (kind === 'zebra') paint.add(c.x, .072, c.z, .55, .012, 3.2, yaw);
+            else (Math.round((t + w) / .6) % 2 ? bumpsBlack : bumpsYellow).add(c.x, .07, c.z, .6, .1, .55, yaw);
+          }
+        }
+      }
+    }
+    bumpsYellow.flush(false); bumpsBlack.flush(false);
+  }
 
   // --------------------------------------------------------- buildings
-  const walls = { brick: new Collector(), stone: new Collector(), dorm: new Collector() };
-  const wallMaterial = { brick: m.facadeBrick, stone: m.facadeStone, dorm: m.facadeDorm };
-  const parapets = new Collector(), roofs = new Collector(), houseWalls = new Collector({ colors: true });
-  const plinths = new Collector(), contact = new Collector();
+  // Facades are painted per storey band; each named college has the bands seen
+  // on its photographs (facadeBands), the rest use a plain style.
+  const walls = {};
+  const wallsOf = kind => walls[kind] ||= new Collector();
+  const wallMaterial = kind => ({ brick: m.facadeBrick, stone: m.facadeStone, dorm: m.facadeDorm })[kind] || m.facadeOf(kind);
+  const parapets = new Collector(), whiteParapets = new Collector(), roofs = new Collector({ colors: true }), houseWalls = new Collector({ colors: true });
+  const plinths = new Collector(), contact = new Collector(), soffits = new Collector(), whiteBlocks = new Collector();
+  const roofColor = hex => new THREE.Color(hex || '#d2c7ae').multiplyScalar(.72);
   const tanks = new MeshBatch(group, m.tank, new THREE.CylinderGeometry(.62, .62, 1, 14));
   const tanksBlack = new MeshBatch(group, m.tankBlack, new THREE.CylinderGeometry(.62, .62, 1, 14));
   const acUnits = new MeshBatch(group, m.acUnit), bulkheads = new MeshBatch(group, m.cream);
   const canopy = new MeshBatch(group, m.white), doors = new MeshBatch(group, m.darkGlass);
+  const merlonsBrick = new MeshBatch(group, m.kufaBrick), merlonsWhite = new MeshBatch(group, m.whitePlaster);
+  const towers = new MeshBatch(group, m.kufaBrick, new THREE.CylinderGeometry(1, 1, 1, 24));
+  const towerBands = new MeshBatch(group, m.cream, new THREE.CylinderGeometry(1, 1, 1, 24));
+  const columns = new MeshBatch(group, m.whitePlaster, new THREE.CylinderGeometry(1, 1, 1, 14));
   const roofClutter = (pts, height, area, houses = false) => {
     const count = Math.min(houses ? 3 : 12, Math.max(1, Math.round(area / (houses ? 90 : 160))));
     for (const p of scatterInside(pts, count, random, 1.4)) {
@@ -152,21 +211,81 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
       if (p) bulkheads.add(p.x, height + 1.4, p.z, 3.2, 2.8, 3.6);
     }
   };
+  /** Crenellations: merlons about every 1.3 m along the parapet top. */
+  const crenellate = (pts, y, batch) => pts.forEach((a, i) => {
+    const c = pts[(i + 1) % pts.length], length = distance(a, c), count = Math.floor(length / 1.3);
+    const yaw = Math.atan2(c.x - a.x, c.z - a.z);
+    for (let k = 0; k < count; k++) {
+      const t = (k + .5) / count;
+      batch.add(a.x + (c.x - a.x) * t, y + .32, a.z + (c.z - a.z) * t, .32, .64, .62, yaw);
+    }
+  });
+  /** Round towers on the main convex corners (College of Jurisprudence). */
+  const cornerTowers = (pts, height) => {
+    let signed = 0;
+    pts.forEach((a, i) => { const c = pts[(i + 1) % pts.length]; signed += a.x * c.z - c.x * a.z; });
+    const corners = pts.map((v, i) => {
+      const a = pts[(i - 1 + pts.length) % pts.length], c = pts[(i + 1) % pts.length];
+      const e1 = { x: v.x - a.x, z: v.z - a.z }, e2 = { x: c.x - v.x, z: c.z - v.z };
+      const l1 = Math.hypot(e1.x, e1.z), l2 = Math.hypot(e2.x, e2.z);
+      const cross = e1.x * e2.z - e1.z * e2.x, turn = Math.acos(Math.max(-1, Math.min(1, (e1.x * e2.x + e1.z * e2.z) / (l1 * l2 || 1))));
+      return { v, turn, ok: l1 > 5 && l2 > 5 && Math.sign(cross) === Math.sign(signed) && turn > .85 };
+    }).filter(c => c.ok).sort((p, q) => q.turn - p.turn);
+    const placed = [];
+    for (const { v } of corners) {
+      if (placed.length >= 10 || placed.some(p => distance(p, v) < 14)) continue;
+      placed.push(v);
+      const r = 2.3, top = height + 2.4;
+      towers.add(v.x, top / 2, v.z, r, top, r);
+      towerBands.add(v.x, height + .5, v.z, r + .12, .35, r + .12);
+      for (let k = 0; k < 10; k++) {
+        const a = k / 10 * Math.PI * 2;
+        merlonsBrick.add(v.x + Math.cos(a) * (r - .2), top + .32, v.z + Math.sin(a) * (r - .2), .32, .64, .62, Math.PI / 2 - a);
+      }
+      collision.addCircle(v.x, v.z, r, 10);
+    }
+  };
 
   const presidencyId = data.presidency;
   let presidency = null;
+  const hallWalls = new Collector(), hallRoofs = new Collector();
   for (const b of data.buildings) {
     const pts = toPoints(b.pts);
-    const area = polygonArea(pts), height = b.levels * FLOOR;
-    const style = b.id === presidencyId || b.kind === 'deanship' ? 'stone'
+    const area = polygonArea(pts), height = b.levels * FLOOR, color = roofColor(b.roof);
+    if (b.style === 'hall') {
+      // Prefabricated halls: white panel walls under a low gable roof.
+      hallWalls.prism(pts, 0, 4.2, { bay: 3.4, floor: 4.2 });
+      gableRoof(hallRoofs, pts, 4.2, 1.3);
+      contact.skirt(pts, 1.6);
+      collision.addPolygon(pts);
+      minimap.buildings.push({ pts, name: null, college: false });
+      continue;
+    }
+    const style = b.facade || (b.id === presidencyId ? 'stone'
       : b.kind === 'dorm' ? 'dorm' : b.kind === 'college' || b.kind === 'library' ? (b.id % 3 ? 'brick' : 'stone')
-      : (b.id % 4 === 1 ? 'stone' : 'brick');
-    walls[style].prism(pts, 0, height);
+      : (b.id % 4 === 1 ? 'stone' : 'brick'));
+    for (const band of facadeBands(style, b.levels)) {
+      const tile = TWO_STOREY.has(band.painter) ? 2 * FLOOR : FLOOR;
+      wallsOf(band.painter).prism(pts, band.from * FLOOR, band.to * FLOOR, { floor: tile, vOffset: -band.from * FLOOR / tile });
+    }
     plinths.prism(inflate(pts, .06), 0, .55, { bay: 2.4, floor: 2.4 });
     contact.skirt(pts, 2.2);
-    parapets.prism(pts, height, height + 1, { floor: FLOOR });
-    roofs.cap(pts, height + .04, { tile: 5 });
-    roofClutter(pts, height, area);
+    if (style === 'science') {
+      // A deep flat roof slab overhangs the College of Science (photographed).
+      const eave = inflate(pts, 1.3);
+      parapets.prism(pts, height, height + .55, { floor: FLOOR });
+      soffits.prism(eave, height + .55, height + 1.05);
+      soffits.cap(eave, height + .55, { down: true });
+      roofs.cap(eave, height + 1.05, { tile: 5, color });
+      roofClutter(pts, height + .9, area);
+    } else {
+      (style === 'arts' ? whiteParapets : parapets).prism(pts, height, height + 1, { floor: FLOOR });
+      roofs.cap(pts, height + .04, { tile: 5, color });
+      roofClutter(pts, height, area);
+    }
+    if (style === 'arts') crenellate(pts, height + 1, merlonsWhite);
+    if (style === 'fortress' || b.kind === 'deanship') crenellate(pts, height + 1, merlonsBrick);
+    if (style === 'fortress') cornerTowers(pts, height);
     collision.addPolygon(pts);
     minimap.buildings.push({ pts, name: b.name, college: b.kind === 'college' });
     if (b.id === presidencyId) presidency = { pts, height };
@@ -176,10 +295,35 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
       const c = anchor ? { x: anchor.center[0] - 81.2, z: anchor.center[1] - 84 } : centroidOf(pts);
       group.add(glassDome(c.x, c.z, height + .1, 5.6, m));
     }
-    if (b.name) signBuilding(b, pts, height);
+    if (b.name) signBuilding(b, pts, height, style, color);
   }
 
-  function signBuilding(b, pts, height) {
+  for (const dome of data.domes || []) group.add(glassDome(dome.pos[0], dome.pos[1], dome.levels * FLOOR + .1, dome.radius, m));
+  if (!hallWalls.empty) group.add(hallWalls.mesh(m.facadeHall), hallRoofs.mesh(m.hallRoof));
+  buildCarports(data.carports || []);
+
+  function buildCarports(list) {
+    // Open car-park canopies: a light roof on slender posts; only the posts are solid.
+    const posts = new MeshBatch(group, m.metal, new THREE.CylinderGeometry(.07, .09, 1, 8)), roofsBatch = new MeshBatch(group, m.canopyRoof);
+    for (const corners of list) {
+      const pts = toPoints(corners);
+      const e1 = distance(pts[0], pts[1]), e2 = distance(pts[1], pts[2]);
+      const [a, b] = e1 >= e2 ? [pts[0], pts[1]] : [pts[1], pts[2]];
+      const length = Math.max(e1, e2), width = Math.min(e1, e2), c = centroidOf(pts);
+      const dir = { x: (b.x - a.x) / length, z: (b.z - a.z) / length }, yaw = Math.atan2(dir.x, dir.z);
+      roofsBatch.add(c.x, 3.3, c.z, width + .6, .12, length + .4, yaw);
+      const count = Math.max(2, Math.round(length / 6));
+      for (let i = 0; i <= count; i++) for (const side of [-1, 1]) {
+        const s = -length / 2 + length * i / count;
+        const p = { x: c.x + dir.x * s + dir.z * side * width / 2, z: c.z + dir.z * s - dir.x * side * width / 2 };
+        posts.add(p.x, 1.62, p.z, 1, 3.25, 1);
+        collision.addCircle(p.x, p.z, .16, 6);
+      }
+    }
+    posts.flush(); roofsBatch.flush();
+  }
+
+  function signBuilding(b, pts, height, style, color) {
     // The sign and entrance go on the facade closest to a campus road. The
     // Presidency's front faces its fountain garden, as seen on imagery.
     const normals = outwardNormals(pts), centre = centroidOf(pts);
@@ -208,18 +352,62 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
       group.add(decor.group, decor.dome); flags.push(...decor.flags);
       return;
     }
-    const width = Math.min(best.length * .7, 11), signHeight = width * .2;
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(width, signHeight), new THREE.MeshStandardMaterial({
-      map: signTexture([b.nameAr, b.name], { width: 1536, height: 280, background: '#f2e9d4', color: '#3d311d' }), roughness: .55,
-    }));
-    const y = b.levels > 1 ? Math.min(height - signHeight / 2 - .5, FLOOR * 1.55) : FLOOR * .82;
-    sign.position.set(best.mid.x + best.n.x * .14, y, best.mid.z + best.n.z * .14); sign.rotation.y = yaw; group.add(sign);
     const along = { x: (best.c.x - best.a.x) / best.length, z: (best.c.z - best.a.z) / best.length };
     const at = (d, s = 0) => ({ x: best.mid.x + best.n.x * d + along.x * s, z: best.mid.z + best.n.z * d + along.z * s });
+    const box = (d0, d1, s0, s1) => [at(d0, s0), at(d0, s1), at(d1, s1), at(d1, s0)];
+    let width = Math.min(best.length * .7, 11), y = b.levels > 1 ? null : FLOOR * .82, d = .14;
+    if (style === 'pharmacy') {
+      // Two brick towers a storey above the wings flank a white panel with a
+      // tall pointed-arch window; the name runs across the top (photographed).
+      const top = height + FLOOR;
+      for (const side of [-1, 1]) {
+        const tower = box(-.3, 3.4, side * 3.2, side * 8.4);
+        wallsOf('brickSmall').prism(tower, 0, top);
+        parapets.prism(tower, top, top + .8, { floor: FLOOR });
+        roofs.cap(tower, top + .04, { tile: 5, color });
+        collision.addPolygon(tower);
+      }
+      const panel = box(-.3, 1.4, -3.2, 3.2);
+      whiteBlocks.prism(panel, 0, height + 2.6); whiteBlocks.cap(panel, height + 2.6);
+      collision.addPolygon(panel);
+      const frame = new THREE.Mesh(new THREE.ShapeGeometry(archBand(4.4, height - .2, 3.6, height - .7)), m.cream);
+      const glass = new THREE.Mesh(new THREE.ShapeGeometry(pointedArchShape(3.6, height - .7)), m.blueGlass);
+      for (const [mesh, depth] of [[frame, 1.44], [glass, 1.42]]) {
+        const p = at(depth); mesh.position.set(p.x, .02, p.z); mesh.rotation.y = yaw; group.add(mesh);
+      }
+      width = 5.8; y = height + 1.45; d = 1.44;
+    } else if (style === 'medicine') {
+      // A white porch on four columns with a blue name board on its fascia.
+      const slab = at(2.3); canopy.add(slab.x, 4.35, slab.z, 10, .5, 4.6, yaw + Math.PI / 2);
+      for (const s of [-4.4, -1.5, 1.5, 4.4]) { const p = at(4.1, s); columns.add(p.x, 2.05, p.z, .3, 4.1, .3); collision.addCircle(p.x, p.z, .3, 8); }
+      width = 8.6; y = 4.35; d = 4.62;
+    } else if (style === 'fortress') {
+      // Three nested white pointed arches around the entrance, the outer one
+      // standing furthest out, with a dark recess and doors inside.
+      const arches = new THREE.Group(); arches.position.set(best.mid.x, 0, best.mid.z); arches.rotation.y = yaw;
+      [[8.6, 9.4, .9], [7.1, 8.2, .6], [5.6, 7.0, .3]].forEach(([w, h, out]) => {
+        const mesh = new THREE.Mesh(new THREE.ExtrudeGeometry(archBand(w, h, w - 1.1, h - .75), { depth: .3, bevelEnabled: false }), m.whitePlaster);
+        mesh.position.z = out - .3; mesh.castShadow = mesh.receiveShadow = true; arches.add(mesh);
+      });
+      const recess = new THREE.Mesh(new THREE.ShapeGeometry(pointedArchShape(4.5, 6.25)), m.recess); recess.position.z = .02; arches.add(recess);
+      group.add(arches);
+      width = 7; y = Math.min(height - .9, 10.2);
+    }
+    const signHeight = width * .2;
+    y ??= Math.min(height - signHeight / 2 - .5, FLOOR * 1.55);
+    const signStyle = SIGN_STYLE[style] || { background: '#f2e9d4', color: '#3d311d' };
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(width, signHeight), new THREE.MeshStandardMaterial({
+      map: signTexture([b.nameAr, b.name], { width: 1536, height: 280, ...signStyle }), roughness: .55,
+    }));
+    sign.position.set(best.mid.x + best.n.x * d, y, best.mid.z + best.n.z * d); sign.rotation.y = yaw; sign.name = `sign: ${b.name}`; group.add(sign);
+    if (style === 'pharmacy') return;
     let p = at(.06); doors.add(p.x, 1.35, p.z, 2.6, 2.7, .12, yaw + Math.PI / 2);
-    p = at(1.2); canopy.add(p.x, 3.25, p.z, 4.6, .25, 2.4, yaw + Math.PI / 2);
-    for (const s of [-2, 2]) { p = at(2.2, s); canopy.add(p.x, 1.6, p.z, .25, 3.2, .25); }
-    for (let i = 0; i < 3; i++) { p = at(.4 + i * .4); canopy.add(p.x, .07 + i * .07, p.z, 4.2 - i * .3, .14, .4, yaw + Math.PI / 2); }
+    if (style !== 'medicine' && style !== 'fortress') {
+      p = at(1.2); canopy.add(p.x, 3.25, p.z, 4.6, .25, 2.4, yaw + Math.PI / 2);
+      for (const s of [-2, 2]) { p = at(2.2, s); canopy.add(p.x, 1.6, p.z, .25, 3.2, .25); }
+    }
+    const stepsAt = style === 'medicine' ? 4.6 : .4;
+    for (let i = 0; i < 3; i++) { p = at(stepsAt + i * .4); canopy.add(p.x, .07 + i * .07, p.z, 4.2 - i * .3, .14, .4, yaw + Math.PI / 2); }
   }
 
   // Najaf neighbourhoods around the campus: rendered houses with tinted plaster.
@@ -231,18 +419,20 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
     const color = tints[Math.floor(random() * tints.length)];
     houseWalls.prism(pts, 0, height + .9, { bay: 3.4, floor: 3.3, color });
     contact.skirt(pts, 1.6);
-    roofs.cap(pts, height + .02, { tile: 5 });
+    roofs.cap(pts, height + .02, { tile: 5, color: roofColor() });
     if (area > 40) roofClutter(pts, height, area, true);
     collision.addPolygon(pts);
   }
-  for (const [style, collector] of Object.entries(walls)) if (!collector.empty) group.add(collector.mesh(wallMaterial[style]));
-  group.add(parapets.mesh(m.parapet), roofs.mesh(m.roofDeck, { cast: false }), houseWalls.mesh(m.facadeHouse), plinths.mesh(m.plinth));
-  [tanks, tanksBlack, acUnits, bulkheads, canopy, doors].forEach(b => b.flush());
+  for (const [style, collector] of Object.entries(walls)) if (!collector.empty) group.add(collector.mesh(wallMaterial(style)));
+  group.add(parapets.mesh(m.parapet), roofs.mesh(m.roofTint, { cast: false }), houseWalls.mesh(m.facadeHouse), plinths.mesh(m.plinth));
+  for (const [collector, material] of [[whiteParapets, m.whitePlaster], [soffits, m.white], [whiteBlocks, m.whitePlaster]]) if (!collector.empty) group.add(collector.mesh(material));
+  [tanks, tanksBlack, acUnits, bulkheads, canopy, doors, merlonsBrick, merlonsWhite, towers, towerBands, columns].forEach(b => b.flush());
 
   // ------------------------------------------------------ ring colleges
   const ringTrees = [];
+  let csmathDoor = null;
   for (const ring of data.rings) {
-    const college = buildRingCollege({ ...ring, ...RING_TEXT[ring.key] }, m, seal, { detailed: ring.key === 'csmath' });
+    const college = buildRingCollege({ ...ring, ...RING_TEXT[ring.key] }, m, seal);
     group.add(college);
     flags.push(...college.userData.flags);
     for (const polygon of college.userData.colliders) {
@@ -250,7 +440,8 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
       if (polygonArea(polygon) > 20) contact.skirt(polygon, 2.2);
     }
     ringTrees.push(...college.userData.trees);
-    minimap.rings.push({ center: { x: ring.center[0], z: ring.center[1] }, name: ring.name, key: ring.key, armAngle: ring.armAngle });
+    minimap.rings.push({ center: { x: ring.center[0], z: ring.center[1] }, name: ring.name, key: ring.key, armAngle: ring.armAngle, entrance: college.userData.entrance.angle });
+    if (ring.key === 'csmath') csmathDoor = college.userData.entrance.door;
   }
   const csmath = data.rings.find(r => r.key === 'csmath');
   if (csmath) csMathSurroundings(csmath);
@@ -422,16 +613,17 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
     }
   }
   for (const pts of orchards) palms.push(...scatterInside(pts, Math.min(160, Math.round(polygonArea(pts) / 60)), random, 2).filter(p => !nearRoad(p, 2)));
-  const trees = [...ringTrees];
-  for (const area of minimap.areas) if (area.kind === 'garden') {
-    for (const p of scatterInside(area.pts, Math.min(40, Math.round(polygonArea(area.pts) / 140)), random, 1.5)) if (!nearRoad(p, 2) && clearOfBuildings(p, 2)) trees.push(p);
-  }
-  // Desert scrub and eucalyptus across open ground inside the fence.
+  // Trees stand where the satellite imagery shows canopy (see SOURCES.md), plus
+  // the courtyard trees of the ring colleges; avenue palms keep their place.
+  const palmCells = new Set(palms.map(p => `${Math.round(p.x / 3)}:${Math.round(p.z / 3)}`));
+  const nearPalm = p => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (palmCells.has(`${Math.round(p.x / 3) + i}:${Math.round(p.z / 3) + j}`)) return true; return false; };
+  const trees = [...ringTrees.map(p => ({ ...p, size: 6 + random() * 3 }))];
+  for (const [x, z, size] of data.trees || []) { const p = { x, z, size }; if (!nearPalm(p)) trees.push(p); }
+  // Low desert scrub across the remaining open sand inside the fence.
   const fencePoints = toPoints(data.fence), shrubs = [];
-  for (let i = 0; i < 2600; i++) {
+  for (let i = 0; i < 1300; i++) {
     const p = { x: (random() - .5) * 1500 - 20, z: (random() - .5) * 2800 };
-    if (!insidePolygon(p, fencePoints) || nearRoad(p, 4) || !clearOfBuildings(p, 4)) continue;
-    (random() > .82 ? trees : shrubs).push(p);
+    if (insidePolygon(p, fencePoints) && !nearRoad(p, 4) && clearOfBuildings(p, 4)) shrubs.push(p);
   }
   plantPalms(palms); plantTrees(trees); plantShrubs(shrubs);
 
@@ -445,8 +637,9 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
     }
     const frond = new THREE.BufferGeometry(); frond.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3)); frond.setIndex(indices); frond.computeVertexNormals();
     const crown = mergeGeometries(Array.from({ length: 10 }, (_, i) => ({ geometry: frond, matrix: new THREE.Matrix4().makeRotationY(i * Math.PI / 5 + (i % 3) * .12) })));
-    const trunks = new MeshBatch(group, m.palmTrunk, new THREE.CylinderGeometry(.2, .32, 1, 7));
-    const crowns = new MeshBatch(group, m.palmLeaf, crown);
+    const veg = { chunk: 240, lod: 560 };
+    const trunks = new MeshBatch(group, m.palmTrunk, new THREE.CylinderGeometry(.2, .32, 1, 7), veg);
+    const crowns = new MeshBatch(group, m.palmLeaf, crown, veg);
     for (const p of points.slice(0, 1800)) {
       const h = 7 + random() * 4;
       trunks.add(p.x, h / 2, p.z, 1, h, 1);
@@ -457,34 +650,37 @@ export function buildKufaCampus(data, world, baseMaterials, seal, campusMaterial
   }
 
   function plantTrees(points) {
-    // One instance per tree: a main crown and four lobes merged (160 triangles).
+    // One instance per tree: a main crown and three lobes merged (140 triangles).
     const main = new THREE.IcosahedronGeometry(1, 1), lobe = new THREE.IcosahedronGeometry(1, 0);
     const parts = [{ geometry: main, matrix: new THREE.Matrix4().compose(new THREE.Vector3(0, .78, 0), new THREE.Quaternion(), new THREE.Vector3(.28, .3, .28)) }];
-    for (let k = 0; k < 4; k++) {
-      const a = k * Math.PI / 2 + .4;
+    for (let k = 0; k < 3; k++) {
+      const a = k * Math.PI * 2 / 3 + .4;
       parts.push({ geometry: lobe, matrix: new THREE.Matrix4().compose(new THREE.Vector3(Math.cos(a) * .18, .66, Math.sin(a) * .18), new THREE.Quaternion(), new THREE.Vector3(.21, .2, .21)) });
     }
     const crown = mergeGeometries(parts); main.dispose(); lobe.dispose();
-    const trunks = new MeshBatch(group, m.trunk, new THREE.CylinderGeometry(.18, .32, 1, 6));
-    const crowns = new MeshBatch(group, m.leaves, crown);
+    const veg = { chunk: 240, lod: 560 };
+    const trunks = new MeshBatch(group, m.trunk, new THREE.CylinderGeometry(.18, .32, 1, 6), veg);
+    const crowns = new MeshBatch(group, m.leaves, crown, veg);
     const colors = ['#6f8452', '#56703f', '#7e8f5c', '#64794a', '#8a9466'];
-    for (const p of points.slice(0, 2200)) {
-      const h = 5 + random() * 6, color = colors[Math.floor(random() * colors.length)];
+    for (const p of points) {
+      // Height and crown width follow the canopy size measured on the imagery.
+      const h = p.size ? Math.min(11, Math.max(4, p.size * 1.15 + random() * 1.5)) : 5 + random() * 6;
+      const w = p.size ? Math.min(14, Math.max(h * .8, p.size * 1.45)) : h, color = colors[Math.floor(random() * colors.length)];
       trunks.add(p.x, h * .3, p.z, 1, h * .6, 1);
-      crowns.add(p.x, 0, p.z, h, h, h, random() * 6, color);
+      crowns.add(p.x, 0, p.z, w, h, w, random() * 6, color);
       collision.addCircle(p.x, p.z, .3, 6);
     }
     trunks.flush(); crowns.flush();
   }
 
   function plantShrubs(points) {
-    const shrubs = new MeshBatch(group, m.shrub, new THREE.IcosahedronGeometry(1, 0));
+    const shrubs = new MeshBatch(group, m.shrub, new THREE.IcosahedronGeometry(1, 0), { chunk: 240, lod: 380 });
     for (const p of points) shrubs.add(p.x, .35, p.z, .9 + random() * .8, .5 + random() * .4, .9 + random() * .8, random() * 6);
     shrubs.flush(false);
   }
 
   collision.minimap = minimap;
-  group.userData = { flags, collision, minimap, busStations, csmath: csmath && { x: csmath.center[0], z: csmath.center[1], armAngle: csmath.armAngle } };
+  group.userData = { flags, collision, minimap, busStations, csmath: csmath && { x: csmath.center[0], z: csmath.center[1], armAngle: csmath.armAngle, entrance: minimap.rings.find(r => r.key === 'csmath').entrance, door: csmathDoor } };
   return group;
 }
 

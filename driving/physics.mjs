@@ -72,6 +72,9 @@ export function worldGeometry(world) {
   return { size, positions, roads, unique, junctionRadius: world.junctionRadius || JUNCTION_RADIUS, realScale: Boolean(world.size) };
 }
 
+/** Top speed multiplier while Shift (boost) is held. */
+export const BOOST = 1.75;
+
 export class DrivingModel {
   constructor(world, start, next) {
     this.world = world;
@@ -79,6 +82,10 @@ export class DrivingModel {
     this.positions = this.geometry.positions;
     this.junctionRadius = this.geometry.junctionRadius;
     this.maxSpeed = this.geometry.realScale ? 22 : 30;
+    // Free driving (the game turns it on): leave the roads and drive anywhere.
+    // `collide(p)` pushes a point out of buildings, walls and the fence and
+    // returns true on contact.
+    this.free = false; this.collide = null;
     this.reset(start, next);
   }
 
@@ -112,6 +119,8 @@ export class DrivingModel {
     this.history = [start];
     this.blocked = false;
     this.distanceDriven = 0;
+    this.legDistance = 0;
+    this.offRoad = false;
   }
 
   step(input, delta) {
@@ -126,7 +135,11 @@ export class DrivingModel {
       if (input.brake || (input.forward && input.reverse)) {
         this.speed = approach(this.speed, 0, dt * 35);
       } else if (input.forward) {
-        this.speed = Math.min(this.maxSpeed, this.speed + dt * (this.speed < 0 ? 28 : 12));
+        // Shift boost: a higher top speed and stronger acceleration; let go and
+        // the car eases back down to its normal top speed.
+        const top = input.boost ? this.maxSpeed * BOOST : this.maxSpeed;
+        if (this.speed > top) this.speed = approach(this.speed, top, dt * 6);
+        else this.speed = Math.min(top, this.speed + dt * (this.speed < 0 ? 28 : input.boost ? 20 : 12));
       } else if (input.reverse) {
         this.speed = Math.max(-10, this.speed - dt * (this.speed > 0 ? 28 : 9));
       } else {
@@ -141,6 +154,11 @@ export class DrivingModel {
       };
       const origin = this.positions[this.current];
       const neighbors = Object.keys(this.world.edges[this.current]);
+      if (this.free) {
+        const arrived = this.freeStep(proposed, origin, neighbors, radius, dt);
+        if (arrived) arrivals.push(arrived);
+        continue;
+      }
       // Lock the road between graph nodes; crossing drawn roads is not a junction.
       const candidates = this.segment ? [this.segment] : neighbors;
       const allowed = distance(proposed, origin) < radius - 1 || candidates.some(name => {
@@ -176,6 +194,56 @@ export class DrivingModel {
     return arrivals;
   }
 }
+
+/**
+ * Free driving: move anywhere (solid buildings, walls and fence aside). Entering
+ * any junction other than the current one is an arrival. Following a road
+ * charges its length; a cross-country leg charges the distance actually driven.
+ */
+DrivingModel.prototype.freeStep = function freeStep(proposed, origin, neighbors, radius, dt) {
+  const half = this.geometry.size / 2;
+  proposed.x = Math.max(-half, Math.min(half, proposed.x));
+  proposed.z = Math.max(-half, Math.min(half, proposed.z));
+  if (this.collide) {
+    const intended = distance(this, proposed), wanted = { x: proposed.x, z: proposed.z };
+    if (this.collide(proposed) && distance(wanted, proposed) > .001) {
+      // Keep only the share of the motion the obstacle allowed: head-on stops the
+      // car, grazing a wall slides along it with little loss.
+      this.blocked = true;
+      if (intended > 1e-6) this.speed *= Math.max(0, Math.min(1, distance(this, proposed) / intended));
+    }
+  }
+  const step = distance(this, proposed);
+  this.distanceDriven += step; this.legDistance += step;
+  Object.assign(this, proposed);
+  // The road you are on, if any (within its width plus a little verge).
+  const inJunction = distance(this, origin) < radius - 1;
+  this.segment = inJunction ? null : neighbors.reduce((best, name) => {
+    const road = this.road(this.current, name), d = road.distance(this);
+    return d < road.halfWidth + 2 && (!best || d < best.d) ? { name, d } : best;
+  }, null)?.name || null;
+  this.offRoad = !inJunction && !this.segment;
+  if (inJunction) return null;
+  // Arrival: the junction zone of any other node.
+  let reached = null, best = radius - 1;
+  for (const [name, p] of Object.entries(this.positions)) {
+    if (name === this.current) continue;
+    const d = distance(this, p);
+    if (d < best) { best = d; reached = name; }
+  }
+  if (!reached) return null;
+  const cost = this.world.edges[this.current][reached], shape = this.road(this.current, reached);
+  if (this.costPerMetre === undefined) {
+    // Map units per metre (1 on the real-scale campus), for cross-country legs.
+    let ratio = Infinity;
+    for (const road of this.geometry.unique) ratio = Math.min(ratio, this.world.edges[road.a][road.b] / road.length);
+    this.costPerMetre = this.geometry.realScale ? 1 : ratio;
+  }
+  this.cost += cost !== undefined && this.legDistance < shape.length * 1.25 + 30 ? cost : Math.round(this.legDistance * this.costPerMetre);
+  this.current = reached; this.history.push(reached);
+  this.segment = null; this.offRoad = false; this.legDistance = 0;
+  return reached;
+};
 
 function approach(value, target, amount) {
   return value < target ? Math.min(target, value + amount) : Math.max(target, value - amount);

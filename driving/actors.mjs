@@ -160,7 +160,7 @@ export function updateCar(model, car, dt, braking) {
  * shirt, dark trousers, black shoes, belt and backpack. Hips, knees, shoulders
  * and elbows are joints for the walk and run cycles.
  */
-export function createPerson({ shirt = '#f1f2ef', trousers = '#2e3236', skin = '#b98461', hair = '#16110e', bag = '#22344d' } = {}) {
+export function createPerson({ shirt = '#f1f2ef', trousers = '#2e3236', skin = '#b98461', hair = '#16110e', bag = '#22344d', beard = true, glasses = false } = {}) {
   const person = new THREE.Group(); person.name = 'Player';
   const mat = (color, roughness = .8) => new THREE.MeshStandardMaterial({ color, roughness });
   const cloth = mat(shirt, .9), legs = mat(trousers, .85), body = mat(skin, .6), dark = mat(hair, .7);
@@ -183,8 +183,16 @@ export function createPerson({ shirt = '#f1f2ef', trousers = '#2e3236', skin = '
   const head = new THREE.Group(); head.position.y = .72; spine.add(head);
   part(new THREE.SphereGeometry(.105, 22, 16), body, 0, 0, 0, head).scale.set(.88, 1.08, 1);
   part(new THREE.SphereGeometry(.08, 16, 12), body, 0, -.05, -.02, head).scale.set(.95, .8, 1);           // jaw
-  part(new THREE.SphereGeometry(.084, 16, 10, 0, Math.PI * 2, Math.PI * .45, Math.PI * .35), mat('#3a2b22', .9), 0, -.052, -.02, head)
+  if (beard) part(new THREE.SphereGeometry(.084, 16, 10, 0, Math.PI * 2, Math.PI * .45, Math.PI * .35), mat('#3a2b22', .9), 0, -.052, -.02, head)
     .scale.set(.96, .82, 1.02);                                                                              // short beard
+  if (glasses) {
+    const rim = mat('#151617', .3);
+    for (const x of [-1, 1]) {
+      part(new THREE.TorusGeometry(.024, .004, 6, 16), rim, x * .034, .012, -.106, head).scale.set(1.2, .8, 1);
+      part(new THREE.BoxGeometry(.004, .004, .1), rim, x * .066, .016, -.057, head);
+    }
+    part(new THREE.BoxGeometry(.016, .004, .004), rim, 0, .014, -.108, head);
+  }
   part(new THREE.SphereGeometry(.112, 20, 12, 0, Math.PI * 2, 0, Math.PI * .45), dark, 0, .012, .008, head).scale.set(.92, 1.08, 1.02);
   part(new THREE.SphereGeometry(.108, 16, 10, 0, Math.PI * 2, Math.PI * .3, Math.PI * .32), dark, 0, 0, .012, head).rotation.x = .55;
   for (const x of [-1, 1]) {

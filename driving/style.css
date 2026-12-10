@@ -1177,4 +1177,166 @@ body.third-person:not(.on-foot) #world { cursor: grab; }
   body.third-person .third-hud { bottom: calc(42vh + 60px); }
 }
 
-.inspection-mode #view-camera, .inspection-mode #vehicle { display: none; }
+.inspection-mode #view-camera, .inspection-mode #vehicle, .inspection-mode #switch-student { display: none; }
+
+/* The marked exam paper the teacher hands over at the CS & Math college. */
+#paper {
+  width:min(440px,calc(100vw - 32px));
+  padding:0;
+  background:none;
+  border:0;
+  box-shadow:none;
+  overflow:visible;
+}
+.exam-paper {
+  position:relative;
+  padding:26px 30px 24px;
+  color:#1f2a3c;
+  background:#fbfaf5 repeating-linear-gradient(transparent 0 25px, #cfdbe8 25px 26px);
+  background-position:0 118px;
+  border-radius:4px;
+  box-shadow:0 30px 90px #000a, 0 2px 0 #e6e2d6;
+  transform:rotate(-1.2deg);
+  animation:paper-in .5s cubic-bezier(.2,.8,.25,1.1);
+}
+.exam-paper .paper-head { display:grid; gap:2px; text-align:center; font-size:.72rem; color:#45526a; letter-spacing:.3px; }
+.exam-paper .paper-head span:first-child { font-size:.85rem; color:#2a3550; }
+.exam-paper h2 { margin:16px 0 10px; font-size:1.15rem; font-weight:650; color:#1f2a3c; text-align:center; }
+.exam-paper dl { display:flex; justify-content:space-between; gap:12px; margin:0 0 6px; font-size:.78rem; }
+.exam-paper dl div { display:flex; gap:8px; align-items:baseline; }
+.exam-paper dt { color:#6a7588; }
+.exam-paper dd { margin:0; font-weight:600; line-height:1.35; }
+.exam-paper .exam-topic { margin:4px 0 0; text-align:center; font-size:.78rem; color:#45526a; }
+.exam-paper .grade {
+  display:grid;
+  place-items:center;
+  width:220px;
+  margin:18px auto 6px;
+  padding:14px 0 10px;
+  color:#d0262d;
+  border:5px solid #d0262d;
+  border-radius:50%;
+  transform:rotate(-5deg);
+  font-family:Georgia,'Times New Roman',serif;
+  font-weight:700;
+  line-height:1;
+}
+.exam-paper .score { font-size:3.6rem; }
+.exam-paper .letter { font-size:2.4rem; margin-top:4px; }
+.exam-paper .remark { margin:10px 0 0; text-align:center; font:italic 600 1.35rem Georgia,serif; color:#d0262d; }
+.exam-paper .handed { margin:12px 0 16px; text-align:center; font-size:.8rem; color:#5d6878; }
+.exam-paper form { display:flex; justify-content:center; }
+@keyframes paper-in { from { opacity:0; transform:translateY(40px) rotate(4deg) scale(.9); } }
+@media (prefers-reduced-motion: reduce) { .exam-paper { animation:none; } }
+
+/* Switching between the two students is only possible on foot. */
+#switch-student { display:none; }
+body.on-foot #switch-student { display:inline-block; }
+
+/* ---- Search lab: the four searches replayed side by side, with the comparison table. */
+#lab {
+  width:calc(100vw - 32px);
+  max-width:1500px;
+  height:calc(100vh - 32px);
+  max-height:none;
+  padding:0;
+  background:#0f1d23;
+  border-color:#35505a;
+}
+.lab-shell { display:grid; grid-template-rows:auto minmax(0, 1fr) auto auto; height:100%; }
+.lab-head { display:flex; align-items:center; gap:18px; padding:14px 20px 10px; border-bottom:1px solid var(--line); }
+.lab-head h2 { margin:2px 0 0; font-size:1.25rem; }
+.lab-trip { display:flex; gap:10px; align-items:flex-end; margin-left:auto; }
+.lab-trip label { display:grid; gap:3px; font-size:.68rem; color:var(--muted); letter-spacing:.5px; margin:0; }
+.lab-trip select { max-width:240px; font-size:.8rem; }
+.lab-main { display:grid; grid-template-columns:minmax(0, 1fr) 300px; min-height:0; }
+.lab-stage { position:relative; min-height:0; }
+#lab-map { display:block; width:100%; height:100%; cursor:grab; touch-action:none; }
+#lab-map:active { cursor:grabbing; }
+.lab-controls { position:absolute; left:14px; bottom:12px; display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:7px; background:#0b161ce6; border:1px solid var(--line); border-radius:10px; }
+.lab-controls button { padding:6px 11px; font-size:.75rem; }
+.lab-speed { display:flex; align-items:center; gap:6px; margin:0 4px 0 8px; font-size:.7rem; color:var(--muted); }
+.lab-speed input { width:110px; }
+#lab-speed-value, #lab-step-count { font-size:.7rem; color:#d5e1de; font-variant-numeric:tabular-nums; min-width:62px; }
+.lab-hint { position:absolute; right:12px; bottom:14px; font-size:.65rem; color:var(--muted); }
+.lab-tooltip { position:absolute; z-index:2; width:244px; padding:9px 11px; background:#0b161cf2; border:1px solid #4c686b; border-radius:8px; pointer-events:none; font-size:.72rem; color:#d5e1de; }
+.lab-tooltip strong { display:block; margin-bottom:5px; color:#fff; font-size:.78rem; }
+.lab-tooltip ul { margin:0; padding:0; list-style:none; display:grid; gap:3px; }
+.lab-tooltip i, .lab-name i { display:inline-block; width:9px; height:9px; margin-right:6px; border-radius:2px; }
+.lab-legend { padding:12px 16px; border-left:1px solid var(--line); overflow:auto; }
+.lab-legend h3 { margin:6px 0 8px; font-size:.68rem; letter-spacing:1.5px; color:var(--muted); font-weight:600; text-transform:uppercase; }
+.lab-algorithms, .lab-glyphs { list-style:none; margin:0 0 12px; padding:0; display:grid; gap:8px; }
+.lab-algorithms label { display:grid; grid-template-columns:auto auto 1fr; align-items:center; gap:8px; margin:0; cursor:pointer; color:#e7efed; }
+.lab-algorithms span { display:grid; gap:1px; }
+.lab-algorithms b { font-size:.85rem; }
+.lab-algorithms small { font-size:.66rem; color:var(--muted); line-height:1.35; }
+.lab-glyphs li { display:flex; align-items:center; gap:9px; font-size:.72rem; color:#c9d6d3; }
+.lab-glyphs svg { flex:none; }
+.lab-note { margin:4px 0 0; font-size:.68rem; color:var(--muted); line-height:1.45; }
+.lab-status { margin:0; padding:7px 20px; font-size:.72rem; color:var(--muted); border-top:1px solid var(--line); }
+.lab-table-wrap { overflow:auto; padding:0 12px 10px; }
+.lab-table { width:100%; border-collapse:collapse; font-size:.78rem; font-variant-numeric:tabular-nums; }
+.lab-table th { text-align:left; font-weight:600; font-size:.66rem; letter-spacing:.6px; color:var(--muted); padding:6px 8px; border-bottom:1px solid var(--line); }
+.lab-table th small { font-weight:400; opacity:.8; }
+.lab-table td { padding:6px 8px; border-bottom:1px solid #1c2e35; color:#e7efed; vertical-align:middle; }
+.lab-table tr.muted td { opacity:.4; }
+.lab-name { min-width:190px; }
+.lab-name i { background:var(--algorithm-color); }
+.lab-name b { font-size:.85rem; }
+.lab-name small { display:block; margin-left:15px; font-size:.64rem; color:var(--muted); }
+.lab-table .bar { display:block; height:5px; margin-top:4px; background:#1c2e35; border-radius:3px; overflow:hidden; }
+.lab-table .bar span { display:block; height:100%; background:var(--algorithm-color); border-radius:3px; }
+.lab-progress { min-width:200px; }
+.lab-progress .live { display:block; margin-top:3px; font-size:.66rem; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:240px; }
+.lab-metric { min-width:86px; }
+.lab-metric.best .value { font-weight:700; color:#fff; }
+.lab-verdict { font-size:.72rem; color:#c9d6d3; white-space:nowrap; }
+.lab-verdict.optimal { color:#fff; font-weight:600; }
+@media (max-width: 1100px) { .lab-main { grid-template-columns:1fr; } .lab-legend { display:none; } }
+
+/* Algorithm badges on the exits: a colour square beside ink text. */
+.exit-recommendations span[data-algorithm] { display:inline-flex; align-items:center; gap:4px; color:#e7efed; }
+.exit-recommendations span[data-algorithm]::before { content:''; width:7px; height:7px; border-radius:2px; background:var(--algorithm-color); }
+
+/* ---- Opening shot: the whole Main Gate, framed like a film's first shot. */
+.letterbox { display:none; }
+body.gate-intro .letterbox { display:block; position:fixed; inset:0; z-index:2; pointer-events:none; }
+body.gate-intro .letterbox::before, body.gate-intro .letterbox::after { content:''; position:absolute; left:0; right:0; height:7vh; background:#05090b; animation:letterbox-in 1.2s ease-out; }
+body.gate-intro .letterbox::before { top:0; }
+body.gate-intro .letterbox::after { bottom:0; }
+@keyframes letterbox-in { from { height:0; } }
+body.gate-intro .cockpit, body.gate-intro .pillar, body.gate-intro .controls, body.gate-intro .navigation-hud,
+body.gate-intro .map-panel, body.gate-intro .touch-controls, body.gate-intro #notice, body.gate-intro .view-controls,
+body.gate-intro header nav, body.gate-intro .third-hud, body.gate-intro #inspection-panel { display:none; }
+body.gate-intro .windshield-shade { background:none; }
+body.gate-intro header { z-index:3; }
+#gate-intro {
+  position:fixed; z-index:4; left:50%; bottom:calc(7vh + 18px); transform:translateX(-50%);
+  width:min(780px, calc(100% - 40px)); padding:12px 18px; display:grid; grid-template-columns:1fr auto; align-items:center; gap:4px 22px;
+  background:#0b161cd9; border:1px solid #c2e3e338; border-radius:12px; backdrop-filter:blur(14px);
+  box-shadow:0 18px 60px #0009; animation:gate-card-in 1.4s .8s both cubic-bezier(.2,.8,.25,1);
+}
+#gate-intro .screen-eyebrow { grid-column:1; }
+#gate-intro h2 { grid-column:1; margin:0; font-size:1.3rem; font-weight:500; display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
+#gate-intro h2 span { font-size:1.2rem; }
+#gate-intro p { grid-column:1; margin:0; color:#c3d2d4; font-size:.76rem; line-height:1.45; }
+#gate-intro p b { color:#fff; font-weight:600; }
+.gate-actions { grid-column:2; grid-row:1 / span 3; display:grid; justify-items:center; gap:6px; font-size:.66rem; color:var(--muted); }
+.gate-actions button { padding:9px 22px; font-size:.9rem; }
+@keyframes gate-card-in { from { opacity:0; transform:translate(-50%, 18px); } }
+/* The driving HUD fades in once the glide reaches the driver's seat. */
+body.arriving .cockpit, body.arriving .navigation-hud, body.arriving .map-panel, body.arriving .view-controls,
+body.arriving header nav, body.arriving .controls, body.arriving .pillar, body.arriving .third-hud { animation:hud-in .8s var(--arrive-delay, 2.1s) ease-out both; }
+@keyframes hud-in { from { opacity:0; } }
+@media (prefers-reduced-motion: reduce) { #gate-intro, body.gate-intro .letterbox::before, body.gate-intro .letterbox::after, body.arriving * { animation:none !important; } }
+
+/* Minimap key: one chip per algorithm; the selected one is bold. */
+.route-key { display:flex; gap:9px; }
+.route-key span { display:inline-flex; align-items:center; gap:4px; }
+.route-key span i { width:12px; height:3px; margin:0; background:var(--algorithm-color); border-radius:2px; }
+.route-key span.chosen { color:#fff; font-weight:700; }
+.route-key span.chosen i { height:4px; }
+
+/* Gate choice: in the dashboard header beside the destination, and in Route settings. */
+#entry-gate { width:auto; max-width:122px; min-width:0; padding:2px 20px 2px 6px; font-size:.875rem; border-color:#4e716970; background:#0d1d2280; color:var(--mint); }
+.entry-choice { display:grid; gap:6px; margin-top:12px; }

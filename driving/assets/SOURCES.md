@@ -13,27 +13,71 @@ It uses:
 - **Perimeter fence:** the university multipolygon relation 14664901 (ways 848886726, 1101604516 and the locked north gate 1101604517).
 - **Buildings:** building footprints and names: Presidency, Colleges of Science, Pharmacy, Dentistry, Nursing, Jurisprudence, Postgraduate Studies, the Engineering Deanship, the dormitory blocks and others. Colleges mapped only as points (Medicine, Arts, Languages, the Central Library, the University Restaurant, Jabir ibn Hayyan Medical University) are assigned to the footprint at that point.
 - **Roads:** campus service roads and roundabouts, simplified into the driving graph with junction names derived from the nearest landmark. Gates are where roads cross the fence. Kufa Street's two carriageways are averaged into one road.
+- **Neighbourhood streets:** residential, unclassified, tertiary, secondary and primary roads and their slip roads up to 650 m outside the fence join the driving graph. Roads crossing the fence carry on outside their gates.
+
+  The extract does not always share a vertex where two outside roads meet, so the builder repairs the network:
+  - It adds a junction where two roads cross.
+  - It joins a dead end to a road within 25 m.
+  - It extends a dead end straight on for up to 60 m to the next road it meets. This connects the West Gate road to the western neighbourhood.
+  - It snaps side streets that reach a Kufa Street carriageway onto the street's centre line.
 - **Landscape:** gardens, parks, pitches, the stadium track, car parks, fountains, date-palm orchards, footpaths and walls.
 - **Surroundings:** neighbourhood buildings and streets outside the fence.
 
 ## Measured from satellite imagery
 
-OpenStreetMap does not contain the College of Computer Science & Mathematics or the College of Engineering buildings. Both were measured on Esri World Imagery tiles (zoom 19, ≈0.25 m per pixel), using a local metre grid aligned with the OSM extract. No imagery is included in the project.
+OpenStreetMap does not contain the College of Computer Science & Mathematics or the College of Engineering buildings. Both were measured on Esri World Imagery tiles (zoom 19, viewed at ≈0.13 m per pixel), using a local metre grid aligned with the OSM extract. No imagery is included in the project.
 
-- **Ring colleges.** Each college is a 76 m circular two-storey arcade, outer radius 38 m and about 4 m wide, threading four radial arms. The arms sit at 70°, 160°, 250° and 340° from east. Each arm has an inner block (≈20 × 17 m) and an outer wing (≈22 × 32 m) about 60 m from the centre. The CS & Math centre is 676 m north and 193 m west of the fence centroid; the Engineering centre is 117 m further south.
+- **Ring colleges.** Each is a circular ring, outer radius 38 m and about 4 m deep, threading four radial arms at 70°, 160°, 250° and 340° from east. Each arm has an inner block (≈20 × 17 m) and an outer wing (≈22 × 32 m) about 60 m from the centre. The upper-gallery arches on the ring's south face repeat about every 3.8 m. The courtyard is paved, with tree beds around a round plaza. The CS & Math centre is 676 m north and 193 m west of the fence centroid; the Engineering centre is 117 m further south.
 - **Around CS & Math.** The small roundabout garden 51 m east of the ring centre, the garden of round concrete sun umbrellas beyond it, and the car park to the north-west.
 - **Engineering Deanship dome.** The blue glass dome over the Deanship's round hall.
 - **Main Gate.** Its position, its axis (116° from east) and the forecourt to Kufa Street.
 
+## Checked against satellite imagery
+
+The whole campus was compared with Esri World Imagery (zoom 18–19) under an overlay of the model.
+
+- **Relation buildings:** OSM maps some buildings only as multipolygon relations, which the extract had dropped. They are read from `osm-campus.osm` and their outer ways joined into rings: the College of Arts (relation 14661096), the College of Languages (14661098), the Central Library (14664900) and six others.
+- **Traced buildings:** about 45 buildings missing from OSM were traced at 0.25 m per pixel and are listed in `TRACED` in `tools/build_kufa_campus.py`:
+  - the 14 prefab halls and their car park north of the Presidency;
+  - sheds and car-park canopies around the Medicine college, east of the Pharmacy college and west of the Science college;
+  - a large hall and bus sheds near the Engineering college;
+  - the long annex of the College of Languages;
+  - four new colleges in the north cluster.
+
+  The Medicine college's red paving and the Presidency forecourt are traced too. Heights are estimates.
+- **Trees:** `references/campus/trees-from-imagery.json` lists tree canopy detected on the z18 imagery (about 0.5 m per pixel) by colour: green at least equal to red, a positive excess-green index, and darker than sand, which separates canopy from sand, paving and shadows. The builder drops detections on roads, buildings, pitches and car parks, and spreads 9,000 of them evenly over the campus. The game stores tree positions only, never imagery.
+
+- **Roof colours:** `references/campus/roof-colours.json` holds the median roof colour of every building, measured on the z18 imagery 1.5 m in from the walls. The game tints each roof with it.
+- **Heights are not measured from imagery.** Building shadows on these tiles are only about a metre long (the imagery was taken near midday), too short to measure at 0.5 m per pixel. Storeys come from the photographs below, then OSM `building:levels`, then an estimate from the footprint area.
+
 ## Photographs used for architectural detail
 
-**College of Computer Science & Mathematics.** Official university news photographs are stored in `references/colleges/`. They show:
+**College of Computer Science & Mathematics.** Heights and elevations come from photographs, not a survey.
 
-- the passage entrance under a segmental yellow-brick arch, with a cream plaster band and a coffered ceiling with rosettes;
-- the banner, with the red Arabic name in a white field between the university and college seals, and the white roof railing with pointed arches;
-- yellow brick pilasters, and the 2017 bilingual sign "Faculty of Computer Sciences and Maths", founded 2008.
+- **2026 reference pack:** supplied by the user and not redistributed in this project. It holds a Google Maps photo from March 2026 by a Google Maps contributor, with thumbnails from the same collection. They show:
+  - the ring's curved facade: yellow-brick piers with pale infill and windows on the ground floor; a cream band; an open upper gallery of tall pointed arches with cream trim and a white balustrade; a deep parapet with a row of rectangular recesses and a pale coping;
+  - the main entrance with its light-blue bilingual sign and the flag in the arch above;
+  - the two-storey wings with pointed-arch windows;
+  - paved plazas, brick planter edges and double-headed globe lamp posts.
 
-Faculty site: <https://mathcomp.uokufa.edu.iq/>.
+  The facade's afternoon lighting, with a wing on its left, places the main entrance on the west-south-west side of the ring.
+- **Official university photographs:** stored in `references/colleges/`. They show the coffered passage ceiling, the faculty sign colours and typography, and the white pointed-arch balustrade.
+- **Faculty site and gallery:** <https://mathcomp.uokufa.edu.iq/en/gallery>.
+
+**Other colleges.** Each was matched to photographs on the college's own website and gallery. The photographs are not stored or redistributed. The facade, storeys, entrance and sign colours are listed under `PHOTO_PROFILES` in `tools/build_kufa_campus.py`, and the renderer paints them in `driving/campus-materials.mjs`.
+
+| Building | What the photographs show | Source |
+| --- | --- | --- |
+| College of Arts (with its library and cafeteria) | Yellow-brick ground floor with round arched windows in cream surrounds; white upper floor with rectangular windows; white crenellated parapet; small roof domes; dark sign. | <https://arts.uokufa.edu.iq/> |
+| College of Pharmacy | Two tall yellow-brick towers with small rectangular windows flank a white panel with a tall pointed-arch glazed entrance and the name on top; lower brick wings with arched windows; paved forecourt. | <https://phar.uokufa.edu.iq/> |
+| College of Medicine | White render, dark-framed rectangular windows, yellow-brick piers, a white columned entrance porch and a blue sign. | <https://med.uokufa.edu.iq/> |
+| College of Nursing | White render with tall pointed-arch blind arcades, a sand-brick entrance block and a brown sign. | <https://nurs.uokufa.edu.iq/> |
+| College of Jurisprudence | A fortress-like yellow-brick building with round corner towers and crenellations; three nested white pointed arches at the entrance with lattice-brick panels. | <https://fqh.uokufa.edu.iq/> |
+| College of Languages | White pointed-arch arcades with yellow-brick piers. | <https://languages.uokufa.edu.iq/> |
+| College of Science | Yellow brick; pairs of tall, narrow round-topped windows with white frames; a row of round windows below a deep overhanging flat roof; a stepped forecourt. | <https://sci.uokufa.edu.iq/en/gallery> |
+| College of Engineering and its Deanship | A yellow-brick drum with tall white pointed-arch panels, two windows in each, a crenellated top and the dark "Faculty of Engineering" sign; a garden with round umbrellas and a statue. The ring repeats the CS & Math college design. | <https://eng.uokufa.edu.iq/en/gallery> |
+
+No usable exterior photograph was found for the College of Dentistry, Postgraduate Studies, Jabir ibn Hayyan Medical University or the dormitories. They keep the generic Kufa yellow-brick or cream-stone facade.
 
 **Main Gate.** The 2020 aerial photograph `references/campus/aerial-entrance-2020.jpg` shows the white double pointed arch, sand-brick gatehouses, kiosks, flagpoles and the roof screen.
 

@@ -197,3 +197,29 @@ export function inflate(points, d) {
     return { x: p.x + mx * scale, z: p.z + mz * scale };
   });
 }
+
+/** A low gable roof over a rectangular footprint: ridge along the long axis, gable ends closed. */
+export function gableRoof(collector, points, eave, rise) {
+  if (points.length !== 4) { collector.cap(points, eave); return; }
+  const [a, b, c, d] = points;
+  const long = Math.hypot(b.x - a.x, b.z - a.z) >= Math.hypot(c.x - b.x, c.z - b.z);
+  // Short edges are p0→p1 and p2→p3; the ridge joins their raised midpoints.
+  const [p0, p1, p2, p3] = long ? [b, c, d, a] : [a, b, c, d];
+  const m1 = { x: (p0.x + p1.x) / 2, z: (p0.z + p1.z) / 2 }, m2 = { x: (p2.x + p3.x) / 2, z: (p2.z + p3.z) / 2 };
+  const V = (p, y) => [p.x, y, p.z];
+  const face = (A, B, C) => {
+    const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], v = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+    let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const centre = { x: (a.x + b.x + c.x + d.x) / 4, z: (a.z + b.z + c.z + d.z) / 4 };
+    const mid = [(A[0] + B[0] + C[0]) / 3, (A[2] + B[2] + C[2]) / 3];
+    const outward = Math.abs(n[1]) > .01 ? n[1] > 0 : (n[0] * (mid[0] - centre.x) + n[2] * (mid[1] - centre.z)) > 0;
+    if (!outward) { [B, C] = [C, B]; n = n.map(k => -k); }
+    const len = Math.hypot(...n) || 1; n = n.map(k => k / len);
+    for (const P of [A, B, C]) collector.vertex(P, n, [P[0] / 4, P[2] / 4]);
+  };
+  const r1 = V(m1, eave + rise), r2 = V(m2, eave + rise);
+  // Sloped planes over the long sides p1→p2 and p3→p0, and the two gable triangles.
+  face(V(p1, eave), V(p2, eave), r2); face(V(p1, eave), r2, r1);
+  face(V(p3, eave), V(p0, eave), r1); face(V(p3, eave), r1, r2);
+  face(V(p0, eave), V(p1, eave), r1); face(V(p2, eave), V(p3, eave), r2);
+}

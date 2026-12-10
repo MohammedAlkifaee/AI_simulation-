@@ -100,3 +100,50 @@ test('every road can be chosen at a city, regardless of the initial heading', ()
     assert.deepEqual(car.history, ['B', target]);
   }
 });
+
+test('Shift boost raises the top speed; letting go eases back to normal', async () => {
+  const { BOOST } = await import('../driving/physics.mjs');
+  const long = { nodes: { P: [.05, .5], Q: [.95, .5] }, edges: { P: { Q: 900 }, Q: { P: 900 } } };
+  const car = new DrivingModel(long, 'P', 'Q');
+  advance(car, { forward: true }, 6);
+  assert.ok(Math.abs(car.speed - car.maxSpeed) < .01, 'normal top speed');
+  advance(car, { forward: true, boost: true }, 6);
+  assert.ok(car.speed > car.maxSpeed * 1.5 && car.speed <= car.maxSpeed * BOOST + 1e-9, `boosted ${car.speed}`);
+  advance(car, { forward: true }, 6);
+  assert.ok(car.speed <= car.maxSpeed + .5, `eased back ${car.speed}`);
+});
+
+test('free driving: off the road, across country to any junction, and stopped by solid things', () => {
+  const car = new DrivingModel(world, 'A', 'B');
+  car.free = true;
+  // Head straight for C, which is not connected to A: the drive leaves the road.
+  car.yaw = heading(car, car.positions.C);
+  const driveTo = name => {
+    for (let t = 0; t < 40 && car.current !== name; t += 1 / 60) {
+      car.yaw = heading(car, car.positions[name]);
+      car.step({ forward: true }, 1 / 60);
+    }
+  };
+  const legStart = { x: car.x, z: car.z };
+  for (let t = 0; t < 2.5; t += 1 / 60) car.step({ forward: true }, 1 / 60);
+  assert.equal(car.offRoad, true);
+  assert.equal(car.blocked, false);
+  driveTo('C');
+  assert.equal(car.current, 'C');
+  // A cross-country leg is charged the distance actually driven (in map units), not a road.
+  const perMetre = Math.min(...car.geometry.unique.map(r => world.edges[r.a][r.b] / r.length));
+  const straight = distance(legStart, car.positions.C) * perMetre;
+  assert.ok(Math.abs(car.cost - straight) < 20 * perMetre + 1, `${car.cost} vs ${straight}`);
+  // Following a road to a neighbour still charges that road.
+  const before = car.cost;
+  driveTo('B');
+  assert.equal(car.current, 'B');
+  assert.equal(car.cost - before, world.edges.C.B);
+  // A solid wall (the collide hook) stops the car instead of letting it through.
+  const wallX = car.x + 40;
+  car.collide = p => (p.x > wallX ? ((p.x = wallX), true) : false);
+  car.yaw = -Math.PI / 2;                       // facing +x
+  for (let t = 0; t < 6; t += 1 / 60) car.step({ forward: true }, 1 / 60);
+  assert.ok(car.x <= wallX + 1e-9 && car.x > wallX - 1);
+  assert.ok(Math.abs(car.speed) < 2 && car.blocked);
+});

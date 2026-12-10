@@ -186,6 +186,9 @@ export class Traffic {
       if (!this.adjacency.has(road.a)) this.adjacency.set(road.a, []);
       this.adjacency.get(road.a).push(road);
     }
+    // Open street ends (Kufa Street runs on past the modelled area): cars drive
+    // off the map there instead of turning round where the player may be waiting.
+    this.exits = new Set([...this.adjacency].filter(([, out]) => out.length === 1 && out[0].halfWidth >= 12).map(([name]) => name));
     const g = trafficCarGeometry();
     const glass = new THREE.MeshStandardMaterial({ color: '#141c20', metalness: .5, roughness: .15 });
     const tyres = new THREE.MeshStandardMaterial({ color: '#18191a', roughness: .9 });
@@ -217,7 +220,8 @@ export class Traffic {
   place(car) {
     const road = car.road, a = road.at(car.s - 1), b = road.at(car.s + 1), p = road.at(car.s);
     const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1;
-    const lane = Math.min(2.3, road.halfWidth * .45);           // drive on the right
+    // Drive on the right; on Kufa Street (two carriageways) in the middle of the right-hand one.
+    const lane = road.halfWidth >= 12 ? (road.halfWidth + 1.2) / 2 : Math.min(2.3, road.halfWidth * .45);
     car.x = p.x - dz / len * lane; car.z = p.z + dx / len * lane; car.yaw = Math.atan2(-dx, -dz);
     return car;
   }
@@ -236,6 +240,7 @@ export class Traffic {
       const target = gap < 7 ? 0 : gap < 14 ? car.cruise * (gap - 7) / 7 : car.cruise;
       car.speed += Math.max(-8 * dt, Math.min(3 * dt, target - car.speed));
       car.s += car.speed * dt;
+      if (car.s > car.road.length && this.exits.has(car.road.b)) { car.active = false; car.model.visible = false; continue; }
       while (car.s > car.road.length) {
         car.s -= car.road.length;
         const options = (this.adjacency.get(car.road.b) || []).filter(r => r.b !== car.road.a);
@@ -248,6 +253,11 @@ export class Traffic {
   }
 
   obstacles() { return this.cars.filter(c => c.active).map(c => boxCorners(c.x, c.z, 1.9, 4.6, c.yaw)); }
+
+  /** Send away every campus car within `radius` metres of `p` (they respawn further off). */
+  clearAround(p, radius) {
+    for (const car of this.cars) if (car.active && Math.hypot(car.x - p.x, car.z - p.z) < radius) { car.active = false; car.model.visible = false; }
+  }
 }
 
 // ------------------------------------------------------------------ buses
@@ -308,17 +318,21 @@ export class CampusLife {
     parkBuses(this.group, group.userData.busStations || [], collision);
   }
 
-  /** `player` is the car (and the walker when on foot); both are hazards for everyone else. */
-  update(dt, focus, car, walker, onFoot) {
+  /** The car and, on foot, both students are hazards for everyone else. */
+  update(dt, focus, car, walker, onFoot, companions = []) {
     dt = Math.min(dt, .1);
     const hazards = [{ x: car.x, z: car.z, r: Math.abs(car.speed) > .5 ? 6 : 3 }];
     if (onFoot && walker) hazards.push({ x: walker.x, z: walker.z, r: 1.1 });
+    for (const friend of companions) hazards.push({ x: friend.x, z: friend.z, r: 1.1 });
     this.traffic.update(dt, focus, hazards);
     const carHazards = this.traffic.cars.filter(c => c.active && c.speed > .5).map(c => ({ x: c.x, z: c.z, r: 4 }));
     this.students.update(dt, focus, [...hazards, ...carHazards]);
   }
 
   obstacles() { return [...this.traffic.obstacles(), ...this.students.obstacles()]; }
+
+  /** A clear road around the player when a drive begins. */
+  clearAround(p, radius = 60) { this.traffic.clearAround(p, radius); }
 
   /** True if the player's car overlaps a campus car (used for a gentle bump). */
   blocks(car) {

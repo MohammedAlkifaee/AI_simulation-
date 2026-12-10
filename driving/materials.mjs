@@ -44,12 +44,34 @@ function surface(kind) {
 
 // Project repeating materials in world coordinates: bricks and paving keep their
 // physical scale on differently sized, rotated, and instanced buildings.
-export function tiledMaterial(texture, tileSize, options = {}) {
+export function tiledMaterial(texture, tileSize, options = {}, bump = null, bumpStrength = .9) {
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.anisotropy = 8;
+  if (bump) { bump.wrapS = bump.wrapT = THREE.RepeatWrapping; bump.colorSpace = THREE.NoColorSpace; }
   const material = new THREE.MeshStandardMaterial({ map: texture, roughness: .9, ...options });
   material.onBeforeCompile = shader => {
     shader.uniforms.worldTileSize = { value: tileSize };
+    if (bump) {
+      // World-space bump mapping: perturb the normal by the height gradient along
+      // the same projection axes used for the colour, so bricks show real relief.
+      shader.uniforms.bumpTexture = { value: bump };
+      shader.uniforms.bumpStrength = { value: bumpStrength };
+      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          vec3 bAxis = abs(normalize(textureNormal));
+          vec2 bUV; vec3 tu, tv;
+          if (bAxis.y > .65) { bUV = texturePosition.xz; tu = vec3(1., 0., 0.); tv = vec3(0., 0., 1.); }
+          else if (bAxis.x > bAxis.z) { bUV = texturePosition.zy; tu = vec3(0., 0., 1.); tv = vec3(0., 1., 0.); }
+          else { bUV = texturePosition.xy; tu = vec3(1., 0., 0.); tv = vec3(0., 1., 0.); }
+          bUV /= worldTileSize;
+          float e = 1.5 / 512.;
+          float h0 = texture2D(bumpTexture, bUV).r;
+          float hu = texture2D(bumpTexture, bUV + vec2(e, 0.)).r, hv = texture2D(bumpTexture, bUV + vec2(0., e)).r;
+          vec3 slope = (tu * (h0 - hu) + tv * (h0 - hv)) * bumpStrength;
+          normal = normalize(normal + (viewMatrix * vec4(slope, 0.)).xyz);
+        }`);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D bumpTexture; uniform float bumpStrength;');
+    }
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 texturePosition; varying vec3 textureNormal;');
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vec4 textureVertex = vec4(transformed, 1.0);
@@ -68,7 +90,7 @@ export function tiledMaterial(texture, tileSize, options = {}) {
       diffuseColor *= texture2D(map, surfaceUV / worldTileSize);
     `);
   };
-  material.customProgramCacheKey = () => 'world-surface-v1';
+  material.customProgramCacheKey = () => bump ? 'world-surface-bump-v1' : 'world-surface-v1';
   material.userData.persistent = true;
   return material;
 }
@@ -120,8 +142,10 @@ export function createMaterials(renderer) {
 }
 
 export class MeshBatch {
-  constructor(group, material, geometry = new THREE.BoxGeometry(1, 1, 1)) {
+  /** `options.chunk` sets the spatial chunk size; `options.lod` hides chunks beyond that distance. */
+  constructor(group, material, geometry = new THREE.BoxGeometry(1, 1, 1), options = {}) {
     this.group = group; this.material = material; this.geometry = geometry; this.items = [];
+    this.chunk = options.chunk || CHUNK; this.lod = options.lod || 0;
   }
   add(x, y, z, sx, sy, sz, yaw = 0, color) {
     this.items.push({ x, y, z, sx, sy, sz, yaw, color });
@@ -134,7 +158,7 @@ export class MeshBatch {
     const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
     const buckets = new Map();
     for (const item of this.items) {
-      const key = span > CHUNK_SPAN ? `${Math.floor(item.x / CHUNK)}:${Math.floor(item.z / CHUNK)}` : '0';
+      const key = span > CHUNK_SPAN ? `${Math.floor(item.x / this.chunk)}:${Math.floor(item.z / this.chunk)}` : '0';
       if (!buckets.has(key)) buckets.set(key, []);
       buckets.get(key).push(item);
     }
@@ -147,8 +171,10 @@ export class MeshBatch {
         mesh.setMatrixAt(i, dummy.matrix);
         if (item.color) mesh.setColorAt(i, new THREE.Color(item.color));
       });
-      mesh.castShadow = castShadow; mesh.receiveShadow = true;
+      // Thin panes (glass) skip receiving shadows: it only produces acne stripes.
+      mesh.castShadow = castShadow; mesh.receiveShadow = !this.material.userData.noShadowReceive;
       mesh.computeBoundingSphere(); this.group.add(mesh);
+      if (this.lod) mesh.userData.lod = this.lod;
       first ||= mesh;
     }
     return first;

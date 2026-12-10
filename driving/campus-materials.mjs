@@ -120,11 +120,185 @@ const facadePainters = {
     weather(ctx, random, H, [[wx - 8, wx + ww + 8, bottom + 8]]);
     ctx.fillStyle = c('#d6d0c4', .68); ctx.fillRect(0, PX - .22 * sy, PX, .22 * sy);
   },
+  // Prefabricated halls: white sandwich panels with ribs, a high window band and a door.
+  hall(ctx, random, H) {
+    const c = (color, height) => H ? gray(height) : color;
+    ctx.fillStyle = c('#ebe8e0', .55); ctx.fillRect(0, 0, PX, PX);
+    for (let x = 0; x < PX; x += .6 * sx) { ctx.fillStyle = c('#d3d0c7', .4); ctx.fillRect(x, 0, 3, PX); ctx.fillStyle = c('#f6f4ee', .65); ctx.fillRect(x + 3, 0, 2, PX); }
+    const top = (FLOOR - 3.4) * sy, bottom = (FLOOR - 2.75) * sy;
+    ctx.fillStyle = c('#a9a59c', .25); ctx.fillRect(.4 * sx - 4, top - 4, 2.6 * sx + 8, bottom - top + 8);
+    glassGradient(ctx, .4 * sx, top, 2.6 * sx, bottom - top, '#5a6c74', '#2b3a40', H);
+    weather(ctx, random, H, [[.4 * sx, 3 * sx, bottom + 4]]);
+    ctx.fillStyle = c('#c9c5bb', .7); ctx.fillRect(0, PX - .18 * sy, PX, .18 * sy);
+  },
   plainBrick(ctx, random, H) {
     bricks(ctx, random, H);
     ctx.fillStyle = H ? gray(.75) : '#ece3cf'; ctx.fillRect(0, 0, PX, .1 * sy);
   },
+
+  // ---- Facades of individual colleges, painted from photographs of each one.
+
+  // College of Arts ground floor and the Pharmacy wings: yellow brick with
+  // round-arched windows in cream surrounds and a keystone.
+  brickArch(ctx, random, H) {
+    const c = (color, height) => H ? gray(height) : color;
+    bricks(ctx, random, H);
+    const wx = .8 * sx, ww = 1.8 * sx, bottom = (FLOOR - .9) * sy, h = 2.45 * sy;
+    ctx.fillStyle = c('#e8dfc8', .86); roundArch(ctx, wx - 18, bottom + 4, ww + 36, h + 24); ctx.fill();
+    ctx.fillStyle = c('#7b6a4f', .16); roundArch(ctx, wx - 5, bottom, ww + 10, h + 5); ctx.fill();
+    ctx.save(); roundArch(ctx, wx, bottom, ww, h); ctx.clip();
+    glassGradient(ctx, wx, bottom - h, ww, h, '#56707b', '#22333c', H);
+    ctx.fillStyle = c('#d7d6cc', .3);
+    ctx.fillRect(wx + ww / 2 - 3, bottom - h, 6, h); ctx.fillRect(wx, bottom - h + ww / 2, ww, 6); ctx.fillRect(wx, bottom - h * .38, ww, 5);
+    ctx.restore();
+    ctx.fillStyle = c('#f0e8d3', .95); ctx.fillRect(wx + ww / 2 - 11, bottom - h - 24, 22, 28);       // keystone
+    ctx.fillStyle = c('#e8dfc8', .9); ctx.fillRect(wx - 14, bottom, ww + 28, 14);                      // sill
+    weather(ctx, random, H, [[wx - 10, wx + ww + 10, bottom + 14]]);
+    ctx.fillStyle = c('#e9e0cb', .74); ctx.fillRect(0, PX - .3 * sy, PX, .3 * sy);
+  },
+  // College of Arts upper floor and the Nursing ground floor: white render with
+  // rectangular windows in a raised surround.
+  whiteRender(ctx, random, H) {
+    const c = (color, height) => H ? gray(height) : color;
+    plaster(ctx, random, H, '#ece7dc');
+    const wx = .9 * sx, ww = 1.6 * sx, top = (FLOOR - 2.9) * sy, bottom = (FLOOR - 1.05) * sy;
+    ctx.fillStyle = c('#dcd5c6', .7); ctx.fillRect(wx - 16, top - 16, ww + 32, bottom - top + 30);
+    ctx.fillStyle = c('#8e8676', .16); ctx.fillRect(wx - 4, top - 4, ww + 8, bottom - top + 8);
+    glassGradient(ctx, wx, top, ww, bottom - top, '#58707a', '#23323a', H);
+    ctx.fillStyle = c('#e9e9e3', .3);
+    ctx.fillRect(wx + ww / 2 - 3, top, 6, bottom - top); ctx.fillRect(wx, top + (bottom - top) * .32, ww, 5);
+    ctx.fillStyle = c('#f1ede4', .92); ctx.fillRect(wx - 20, bottom + 10, ww + 40, 12);
+    weather(ctx, random, H, [[wx - 14, wx + ww + 14, bottom + 22]]);
+    ctx.fillStyle = c('#ddd6c6', .72); ctx.fillRect(0, PX - .28 * sy, PX, .28 * sy);
+  },
+  // College of Medicine: white render, wide dark-framed windows and yellow-brick
+  // piers between the bays.
+  medicine(ctx, random, H) {
+    const c = (color, height) => H ? gray(height) : color;
+    plaster(ctx, random, H, '#efebe3');
+    const pier = .45 * sx;
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pier, PX); ctx.rect(PX - pier, 0, pier, PX); ctx.clip();
+    bricks(ctx, random, H); ctx.restore();
+    if (!H) { ctx.fillStyle = '#00000018'; ctx.fillRect(pier, 0, 4, PX); ctx.fillRect(PX - pier - 4, 0, 4, PX); }
+    const wx = .75 * sx, ww = 1.9 * sx, top = (FLOOR - 2.85) * sy, bottom = (FLOOR - .95) * sy;
+    ctx.fillStyle = c('#e3ded3', .62); ctx.fillRect(wx, bottom, ww, .6 * sy);                        // spandrel
+    ctx.fillStyle = c('#2a2e30', .3); ctx.fillRect(wx - 9, top - 9, ww + 18, bottom - top + 18);
+    glassGradient(ctx, wx, top, ww, bottom - top, '#3e505a', '#121a1f', H);
+    ctx.fillStyle = c('#2a2e30', .3);
+    for (const f of [1 / 3, 2 / 3]) ctx.fillRect(wx + ww * f - 4, top, 8, bottom - top);
+    ctx.fillRect(wx, top + (bottom - top) * .28, ww, 6);
+    weather(ctx, random, H, [[wx, wx + ww, bottom + 2]]);
+    ctx.fillStyle = c('#dcd6ca', .72); ctx.fillRect(0, PX - .3 * sy, PX, .3 * sy);
+  },
+  // College of Pharmacy towers and upper floors: brick with small windows.
+  brickSmall(ctx, random, H) {
+    const c = (color, height) => H ? gray(height) : color;
+    bricks(ctx, random, H);
+    const top = (FLOOR - 2.65) * sy, bottom = (FLOOR - 1.55) * sy, w = .62 * sx;
+    for (const x of [.72 * sx, 2.06 * sx]) {
+      ctx.fillStyle = c('#7b6a4f', .16); ctx.fillRect(x - 4, top - 4, w + 8, bottom - top + 8);
+      glassGradient(ctx, x, top, w, bottom - top, '#56707b', '#22333c', H);
+      ctx.fillStyle = c('#d7d6cc', .3); ctx.fillRect(x + w / 2 - 3, top, 6, bottom - top);
+      ctx.fillStyle = c('#e8dfc8', .86); ctx.fillRect(x - 10, top - 20, w + 20, 16); ctx.fillRect(x - 10, bottom, w + 20, 12);
+    }
+    weather(ctx, random, H, [[.72 * sx - 8, .72 * sx + w + 8, bottom + 12], [2.06 * sx - 8, 2.06 * sx + w + 8, bottom + 12]]);
+    ctx.fillStyle = c('#e9e0cb', .74); ctx.fillRect(0, PX - .22 * sy, PX, .22 * sy);
+  },
+  // College of Science: brick with pairs of tall, narrow round-topped windows in white frames.
+  science(ctx, random, H) {
+    const c = (color, height) => H ? gray(height) : color;
+    bricks(ctx, random, H);
+    const bottom = (FLOOR - .55) * sy, h = 2.9 * sy, w = .56 * sx;
+    for (const x of [.95 * sx, 1.95 * sx]) {
+      ctx.fillStyle = c('#f2f0ea', .82); roundArch(ctx, x - 9, bottom + 6, w + 18, h + 15); ctx.fill();
+      ctx.save(); roundArch(ctx, x, bottom, w, h); ctx.clip();
+      glassGradient(ctx, x, bottom - h, w, h, '#5a737d', '#22333c', H);
+      ctx.fillStyle = c('#f2f0ea', .3);
+      for (const f of [.3, .62]) ctx.fillRect(x, bottom - h * f, w, 5);
+      ctx.restore();
+    }
+    weather(ctx, random, H, [[.95 * sx - 8, 2.51 * sx + 8, bottom + 6]]);
+    ctx.fillStyle = c('#e9e0cb', .74); ctx.fillRect(0, PX - .18 * sy, PX, .18 * sy);
+  },
+  // College of Science top floor: a row of round windows in white rings.
+  scienceTop(ctx, random, H) {
+    const c = (color, height) => H ? gray(height) : color;
+    bricks(ctx, random, H);
+    const x = 1.7 * sx, y = (FLOOR - 1.95) * sy, r = .55 * sx;
+    ctx.fillStyle = c('#f2f0ea', .85); ctx.beginPath(); ctx.arc(x, y, r + .13 * sx, 0, Math.PI * 2); ctx.fill();
+    ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip();
+    glassGradient(ctx, x - r, y - r, r * 2, r * 2, '#5a737d', '#22333c', H);
+    ctx.fillStyle = c('#f2f0ea', .3); ctx.fillRect(x - 3, y - r, 6, r * 2); ctx.fillRect(x - r, y - 3, r * 2, 6);
+    ctx.restore();
+    weather(ctx, random, H, [[x - r * .7, x + r * .7, y + r + 14]]);
+  },
+  // College of Jurisprudence: deeper ochre brick, narrow pointed-arch windows
+  // and a projecting brick course, like a fortress wall.
+  fortress(ctx, random, H) {
+    const c = (color, height) => H ? gray(height) : color;
+    bricks(ctx, random, H, { base: [206, 170, 114], mortar: '#c2a77c' });
+    ctx.fillStyle = c('#c39d66', .78); ctx.fillRect(0, .18 * sy, PX, .16 * sy);
+    if (!H) { ctx.fillStyle = '#00000024'; ctx.fillRect(0, .34 * sy, PX, 4); }
+    const w = .78 * sx, x = 1.7 * sx - w / 2, bottom = (FLOOR - 1.05) * sy, h = 2.0 * sy;
+    ctx.fillStyle = c('#e4d8bd', .8); pointedArch(ctx, x - 12, bottom + 6, w + 24, h + 18); ctx.fill();
+    ctx.fillStyle = c('#6f5d43', .14); pointedArch(ctx, x - 3, bottom, w + 6, h + 4); ctx.fill();
+    ctx.save(); pointedArch(ctx, x, bottom, w, h); ctx.clip();
+    glassGradient(ctx, x, bottom - h, w, h, '#526a74', '#1f2f37', H);
+    ctx.fillStyle = c('#d7d6cc', .3); ctx.fillRect(x + w / 2 - 3, bottom - h, 6, h); ctx.fillRect(x, bottom - h * .4, w, 5);
+    ctx.restore();
+    // Lattice brick panel under the window (open bond, as on the entrance screens).
+    for (let row = 0; row < 3; row++) for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = c('#5c4a33', .12); ctx.fillRect(x + 4 + i * (w - 8) / 4 + (row % 2) * 6, bottom + 18 + row * 16, 10, 8);
+    }
+    weather(ctx, random, H, [[x - 8, x + w + 8, bottom + 6]]);
+  },
+  // Two storeys per tile: tall white pointed-arch panels, one window per floor,
+  // between yellow-brick piers (College of Languages, Engineering Deanship).
+  brickArcade(ctx, random, H) { arcade(ctx, random, H, true); },
+  // Two storeys per tile: white render with tall pointed-arch recesses (College of Nursing).
+  whiteArcade(ctx, random, H) { arcade(ctx, random, H, false); },
 };
+
+/** A round-topped (semicircular) arch outline; (x, y) is the bottom-left corner. */
+function roundArch(ctx, x, y, w, h) {
+  const r = w / 2;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - h + r); ctx.arc(x + r, y - h + r, r, Math.PI, 0); ctx.lineTo(x + w, y); ctx.closePath();
+}
+
+function plaster(ctx, random, H, color) {
+  ctx.fillStyle = H ? gray(.55) : color; ctx.fillRect(0, 0, PX, PX);
+  for (let i = 0; i < 2600; i++) {
+    ctx.fillStyle = H ? gray(.5 + random() * .1) : random() > .5 ? '#ffffff14' : '#0000000d';
+    ctx.fillRect(random() * PX, random() * PX, 2, 2);
+  }
+}
+
+/** Facade tiles spanning two storeys (3.4 m × 7.6 m): the arch rises through both floors. */
+export const TWO_STOREY = new Set(['brickArcade', 'whiteArcade']);
+
+function arcade(ctx, random, H, brick) {
+  const c = (color, height) => H ? gray(height) : color;
+  const ty = PX / (2 * FLOOR);                         // pixels per metre, vertically
+  if (brick) bricks(ctx, random, H, { course: .075 * ty / sy });
+  else plaster(ctx, random, H, '#eeeae1');
+  const x = .42 * sx, w = 2.56 * sx, bottom = PX - .3 * ty, h = 6.85 * ty;
+  ctx.fillStyle = c(brick ? '#efe9dc' : '#dcd6c8', brick ? .72 : .32); pointedArch(ctx, x, bottom, w, h); ctx.fill();
+  if (!H && !brick) { ctx.fillStyle = '#00000016'; pointedArch(ctx, x, bottom, 10, h * .62); ctx.fill(); ctx.fillRect(x, bottom - h * .62, w, 6); }
+  if (!H && brick) { ctx.strokeStyle = '#d9cfb8'; ctx.lineWidth = 5; pointedArch(ctx, x + 3, bottom, w - 6, h - 3); ctx.stroke(); }
+  // One window per floor inside the arch, given as metres above the tile's foot.
+  const wx = x + .42 * sx, ww = w - .84 * sx, Y = m => (2 * FLOOR - m) * ty;
+  ctx.save(); pointedArch(ctx, x, bottom, w, h); ctx.clip();
+  for (const [low, high] of [[.95, 2.85], [FLOOR + .85, FLOOR + 2.45]]) {
+    ctx.fillStyle = c('#2c3133', .2); ctx.fillRect(wx - 6, Y(high) - 6, ww + 12, Y(low) - Y(high) + 12);
+    glassGradient(ctx, wx, Y(high), ww, Y(low) - Y(high), '#4f6872', '#1b2a31', H);
+    ctx.fillStyle = c('#e6e5df', .3); ctx.fillRect(wx + ww / 2 - 3, Y(high), 6, Y(low) - Y(high)); ctx.fillRect(wx, Y(high) + (Y(low) - Y(high)) * .3, ww, 5);
+  }
+  // Spandrel panel between the two windows.
+  ctx.fillStyle = c(brick ? '#e4dccb' : '#e7e2d6', .5); ctx.fillRect(wx, Y(FLOOR + .6), ww, Y(3.1) - Y(FLOOR + .6));
+  ctx.restore();
+  weather(ctx, random, H, [[wx, wx + ww, Y(.95)]]);
+  ctx.fillStyle = c(brick ? '#e9e0cb' : '#ddd6c6', .74); ctx.fillRect(0, PX - .3 * ty, PX, .3 * ty);
+}
 
 function facadeTexture(kind) {
   const texture = canvasTexture(PX, PX, (ctx) => facadePainters[kind](ctx, seededRandom(kind.length * 977), false));
@@ -247,6 +421,24 @@ export function createCampusMaterials(base) {
   const facade = (kind, options = {}) => keep(new THREE.MeshStandardMaterial({
     map: facadeTexture(kind), normalMap: facadeNormals(kind), normalScale: new THREE.Vector2(1.1, 1.1), roughness: .86, ...options,
   }));
+  // Red concrete pavers around the College of Medicine (1 tile = 2.4 m).
+  const pavers = canvasTexture(512, 512, ctx => {
+    const random = seededRandom(9);
+    ctx.fillStyle = '#7d4438'; ctx.fillRect(0, 0, 512, 512);
+    for (let y = 0; y < 512; y += 32) for (let x = (y / 32 % 2) * 32; x < 512; x += 64) {
+      const j = (random() - .5) * 20;
+      ctx.fillStyle = `rgb(${172 + j},${96 + j * .6},${80 + j * .5})`; ctx.fillRect(x + 1.5, y + 1.5, 61, 29);
+    }
+  });
+  // Grey concrete sidewalk slabs (1 tile = 2.4 m).
+  const slabs = canvasTexture(256, 256, ctx => {
+    const random = seededRandom(10);
+    ctx.fillStyle = '#9b968c'; ctx.fillRect(0, 0, 256, 256);
+    for (let y = 0; y < 256; y += 64) for (let x = 0; x < 256; x += 64) {
+      const j = (random() - .5) * 14;
+      ctx.fillStyle = `rgb(${200 + j},${195 + j},${184 + j})`; ctx.fillRect(x + 1.5, y + 1.5, 61, 61);
+    }
+  });
   // Real-scale bricks: 7.5 cm courses on a 1.5 m world tile.
   const brickTexture = canvasTexture(512, 512, ctx => {
     const random = seededRandom(5);
@@ -257,13 +449,28 @@ export function createCampusMaterials(base) {
       ctx.fillStyle = `rgb(${215 + j},${184 + j * .9},${126 + j * .6})`; ctx.fillRect(x + 1.5, r * row + 1.5, length - 3, row - 2.5);
     }
   });
+  // Matching height field: mortar recessed, brick faces bevelled and slightly uneven.
+  const brickBump = canvasTexture(512, 512, ctx => {
+    const random = seededRandom(5);
+    ctx.fillStyle = 'rgb(55,55,55)'; ctx.fillRect(0, 0, 512, 512);
+    const row = 512 / 20, length = 512 / 6;
+    for (let r = 0; r < 20; r++) for (let x = -(r % 2) * length / 2; x < 512; x += length) {
+      const v = 150 + random() * 40;
+      ctx.fillStyle = `rgb(${v - 45},${v - 45},${v - 45})`; ctx.fillRect(x + 1.5, r * row + 1.5, length - 3, row - 2.5);
+      ctx.fillStyle = `rgb(${v - 15},${v - 15},${v - 15})`; ctx.fillRect(x + 3, r * row + 3, length - 6, row - 5.5);
+      ctx.fillStyle = `rgb(${v},${v},${v})`; ctx.fillRect(x + 5, r * row + 4.5, length - 10, row - 8.5);
+      for (let k = 0; k < 6; k++) { ctx.fillStyle = `rgba(0,0,0,${random() * .25})`; ctx.fillRect(x + random() * length, r * row + random() * row, 2 + random() * 4, 2 + random() * 3); }
+    }
+  });
   const mats = {
     facadeBrick: facade('brick'), facadeStone: facade('stone'), facadeDorm: facade('dorm'),
     facadeHouse: facade('house', { vertexColors: true }), parapet: facade('plainBrick', { side: THREE.DoubleSide }),
-    kufaBrick: keep(tiledMaterial(brickTexture, 1.5)),
+    kufaBrick: keep(tiledMaterial(brickTexture, 1.5, {}, brickBump, 1.1)),
     cream: keep(tiledMaterial(noiseTexture('#ddd0b4', 9000, 512, 11), 4)),
     whitePlaster: keep(tiledMaterial(noiseTexture('#ebe8df', 7000, 512, 12), 4)),
     roofDeck: keep(tiledMaterial(noiseTexture('#b5ab97', 14000, 512, 13), 5)),
+    // Roof screed tinted per building with the colour measured on satellite imagery.
+    roofTint: keep(tiledMaterial(noiseTexture('#f3efe6', 14000, 512, 13), 5, { vertexColors: true })),
     sand: keep(tiledMaterial(sandTexture(), 16)),
     roadAsphalt: keep(tiledMaterial(asphaltTexture(), 9, { roughness: .95 })),
     plinth: keep(tiledMaterial(noiseTexture('#b3a385', 12000, 512, 21, (ctx, w, h) => {
@@ -283,6 +490,7 @@ export function createCampusMaterials(base) {
     }), 4)),
     curb: std('#d1cbbd'), median: std('#c8c0ae'),
     glass: base.glass, darkGlass: std('#243740', { metalness: .55, roughness: .32, envMapIntensity: 1.1 }),
+    recess: std('#5a4630', { roughness: .95 }),
     blueGlass: base.blueGlass, frame: std('#d4d3c8', { metalness: .45, roughness: .4 }),
     gold: base.gold, metal: base.metal, white: std('#e9e6de', { roughness: .6 }),
     iron: std('#2e3335', { metalness: .6, roughness: .45 }),
@@ -299,7 +507,19 @@ export function createCampusMaterials(base) {
     coffer: std('#6b4a2c', { roughness: .6 }),
     railing: keep(new THREE.MeshStandardMaterial({ map: railingTexture(), alphaTest: .5, side: THREE.DoubleSide, metalness: .5, roughness: .45 })),
     lampGlow: base.lamp,
+    redPaving: keep(tiledMaterial(pavers, 2.4)),
+    sidewalk: keep(tiledMaterial(slabs, 2.4)),
+    bumpYellow: std('#e6b92e', { roughness: .7 }),
+    facadeHall: facade('hall'),
+    hallRoof: std('#e8e9e4', { roughness: .55, metalness: .2, side: THREE.DoubleSide }),
+    canopyRoof: std('#e3e7e8', { roughness: .45, metalness: .35 }),
+    lampGlobe: std('#fbf8ee', { emissive: '#fff4d6', emissiveIntensity: .35, roughness: .3 }),
   };
+  // Facades of individual colleges are built on first use.
+  const facades = {};
+  mats.facadeOf = kind => facades[kind] ||= facade(kind);
+  mats.darkGlass.userData.noShadowReceive = true;
+  mats.frame.userData.noShadowReceive = true;
   return mats;
 }
 

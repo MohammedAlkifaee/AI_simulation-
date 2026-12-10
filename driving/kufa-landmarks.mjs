@@ -1,6 +1,6 @@
 import * as THREE from './vendor/three.module.min.js';
 import { MeshBatch, canvasTexture, signTexture } from './materials.mjs';
-import { collegeSign, cofferTexture } from './campus-materials.mjs';
+import { cofferTexture } from './campus-materials.mjs';
 import { FLOOR } from './campus-geometry.mjs';
 
 // Hand-built landmarks of the University of Kufa, measured from satellite
@@ -14,10 +14,6 @@ export function pointedArchShape(width, height, y0 = 0) {
   s.bezierCurveTo(width * .24, y0 + height * .96, width / 2, y0 + height * .84, width / 2, y0 + height * .6);
   s.lineTo(width / 2, y0); s.closePath();
   return s;
-}
-
-function archPath(width, height) {
-  return pointedArchShape(width, height).getPoints(14).reverse();
 }
 
 /** Trace an arch opening from (−w/2, y0) up, over the point, and down to (w/2, y0). */
@@ -54,26 +50,6 @@ function archPanel(width, height, openWidth, openHeight, depth) {
   return geometry;
 }
 
-/** A segmental (shallow round) arch ring of radial bricks, like the CS & Math passage. */
-function segmentalArch(span, rise, thickness, depth) {
-  const radius = (span * span / 4 + rise * rise) / (2 * rise), cy = rise - radius, half = Math.asin(span / 2 / radius);
-  const s = new THREE.Shape();
-  const steps = 18;
-  for (let i = 0; i <= steps; i++) {
-    const a = Math.PI / 2 + half - 2 * half * i / steps;
-    const p = [Math.cos(a) * (radius + thickness), cy + Math.sin(a) * (radius + thickness)];
-    i ? s.lineTo(...p) : s.moveTo(...p);
-  }
-  for (let i = steps; i >= 0; i--) {
-    const a = Math.PI / 2 + half - 2 * half * i / steps;
-    s.lineTo(Math.cos(a) * radius, cy + Math.sin(a) * radius);
-  }
-  s.closePath();
-  const geometry = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false });
-  geometry.translate(0, 0, -depth / 2);
-  return { geometry, radius, cy, half };
-}
-
 function flagTexture(kind) {
   return canvasTexture(512, 256, (ctx, w, h) => {
     if (kind === 'iraq') {
@@ -88,12 +64,12 @@ function flagTexture(kind) {
   });
 }
 
-export function addFlag(group, flags, x, z, height, kind, materials) {
+export function addFlag(group, flags, x, z, height, kind, materials, base = 0) {
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(.06, .09, height, 8), materials.white);
-  pole.position.set(x, height / 2, z); pole.castShadow = true; group.add(pole);
+  pole.position.set(x, base + height / 2, z); pole.castShadow = true; group.add(pole);
   const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.2, 12, 4), new THREE.MeshStandardMaterial({ map: flagTexture(kind), side: THREE.DoubleSide, roughness: .9 }));
   flag.geometry.translate(1.2, 0, 0);
-  flag.position.set(x, height - .75, z);
+  flag.position.set(x, base + height - .75, z);
   flag.userData.original = flag.geometry.attributes.position.array.slice();
   group.add(flag); flags.push(flag);
   return flag;
@@ -119,267 +95,310 @@ function plaqueMesh(texture, width, height) {
 }
 
 // ---------------------------------------------------------- ring colleges
-// Dimensions measured on satellite imagery of the CS & Math college (and its
-// twin, the College of Engineering): a 76 m circular two-storey arcade threads
-// four radial arms. Each arm is an inner block inside the ring and a wider
-// three-storey wing outside it.
-export const RING = { inner: 34, outer: 38, arcade: 4.6, top: 8.6 };
+// The College of Computer Science & Mathematics (and its twin, the College of
+// Engineering), from satellite imagery (0.13 m/px) and photographs:
+// a 76 m ring, 4 m deep and about 12 m high, threads four radial arms.
+// Ring, from the ground up: yellow-brick piers with cream infill panels,
+// windows and doors (ground-floor rooms); a cream band; an open, roofed gallery
+// of tall pointed arches with cream trim and white pointed-arch balustrades on
+// both faces; a deep parapet with rectangular recesses and a rounded coping.
+// The arms are two storeys: an inner block in the paved courtyard and a wider
+// wing outside the ring. Passages through the ring lead into the courtyard;
+// the main one (west-south-west, facing the western road) carries the sign.
+export const RING = { inner: 34, outer: 38, ground: 4.4, band: 5.0, gallery: 10.5, top: 11.7, bays: 64 };
 export const ARM = {
-  inner: { x0: 14, x1: 33.6, z0: -8.5, z1: 8.5, floors: 3 },
-  wing: { x0: 38.4, x1: 60, z0: -15, z1: 17, floors: 3 },
+  inner: { x0: 14, x1: 33.6, z0: -8.5, z1: 8.5, floors: 2 },
+  wing: { x0: 38.4, x1: 60, z0: -15, z1: 17, floors: 2 },
   annex: { x0: 51, x1: 60, z0: 17, z1: 23.5, floors: 1 },
-  passage: 2.7,          // half width of the passage through each wing
-  passageHeight: 4.9,
 };
-export const MAIN_ARM = 1;   // the arm facing the western campus road and parking
+export const ENTRANCES = [{ angle: 200, main: true }, { angle: 110, sign: true }, { angle: 20 }, { angle: 290 }];
 
-export function buildRingCollege(spec, materials, seal, { detailed = false } = {}) {
+function balustradeTexture() {
+  // White balustrade of small pointed arches, as on the gallery and roof rails.
+  const texture = canvasTexture(512, 128, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#f3f1ea'; ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'destination-out';
+    for (let x = 0; x < w; x += 64) {
+      const l = x + 12, r = x + 52, bottom = h - 18, top = 26;
+      ctx.beginPath(); ctx.moveTo(l, bottom); ctx.lineTo(l, top + 34);
+      ctx.quadraticCurveTo(l, top + 8, (l + r) / 2, top); ctx.quadraticCurveTo(r, top + 8, r, top + 34); ctx.lineTo(r, bottom); ctx.closePath(); ctx.fill();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  });
+  texture.wrapS = THREE.RepeatWrapping;
+  return texture;
+}
+
+/** The light-blue faculty sign photographed over the main entrance (2026). */
+function facultySign(arabic, english, seal, color = '#cfe6f2', ink = '#1d3f73') {
+  return canvasTexture(2048, 480, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, color); g.addColorStop(1, '#b7d6e8');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 14; ctx.strokeRect(7, 7, w - 14, h - 14);
+    if (seal?.image) {
+      const img = seal.image, size = h * .36, sx = img.width * 470 / 1772, sy = img.height * 175 / 1181, sw = img.width * 830 / 1772;
+      ctx.save(); ctx.beginPath(); ctx.arc(w / 2, h * .23, size / 2, 0, Math.PI * 2); ctx.clip();
+      ctx.drawImage(img, sx, sy, sw, sw, w / 2 - size / 2, h * .23 - size / 2, size, size); ctx.restore();
+    }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = ink;
+    ctx.font = 'bold 120px "Geeza Pro", "Noto Naskh Arabic", Arial, sans-serif';
+    ctx.fillText(arabic, w / 2, h * .58, w * .88);
+    ctx.font = '600 62px Arial, sans-serif';
+    ctx.fillText(english, w / 2, h * .85, w * .9);
+  });
+}
+
+export function buildRingCollege(spec, materials, seal) {
   const m = materials;
   const group = new THREE.Group(); group.name = spec.name;
   group.position.set(spec.center[0], 0, spec.center[1]);
-  const flags = [];
-  const colliders = [];      // polygons in world coordinates
-  const brick = new MeshBatch(group, m.kufaBrick), cream = new MeshBatch(group, m.cream);
-  const frame = new MeshBatch(group, m.frame), glass = new MeshBatch(group, m.darkGlass);
-  const roof = new MeshBatch(group, m.roofDeck), white = new MeshBatch(group, m.white);
-  const ac = new MeshBatch(group, m.acUnit), tank = new MeshBatch(group, m.tank, new THREE.CylinderGeometry(.5, .5, 1, 14));
+  const flags = [], colliders = [];
+  const D = Math.PI / 180;
+  const brick = new MeshBatch(group, m.kufaBrick), cream = new MeshBatch(group, m.cream), white = new MeshBatch(group, m.white);
+  const frame = new MeshBatch(group, m.frame), glass = new MeshBatch(group, m.darkGlass), dark = new MeshBatch(group, m.iron);
+  const infill = new MeshBatch(group, m.whitePlaster), recess = new MeshBatch(group, m.recess);
+  const roof = new MeshBatch(group, m.roofDeck), ac = new MeshBatch(group, m.acUnit), tank = new MeshBatch(group, m.tank, new THREE.CylinderGeometry(.5, .5, 1, 14));
   const arms = [0, 1, 2, 3].map(k => spec.armAngle + k * Math.PI / 2);
   const world = (x, z) => ({ x: spec.center[0] + x, z: spec.center[1] + z });
+  const dir = a => ({ x: Math.cos(a), z: -Math.sin(a) });
   // Arm-local (x radial, z tangential) → college-local, as three.js rotation.y does.
   const local = (theta, x, z) => ({ x: Math.cos(theta) * x + Math.sin(theta) * z, z: -Math.sin(theta) * x + Math.cos(theta) * z });
-  const box = (batch, theta, x, y, z, sx, sy, sz, color) => {
-    const p = local(theta, x, z); batch.add(p.x, y, p.z, sx, sy, sz, theta, color);
-  };
-  const collideBox = (theta, x0, x1, z0, z1) => {
-    colliders.push([[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => { const p = local(theta, x, z); return world(p.x, p.z); }));
-  };
+  const box = (batch, theta, x, y, z, sx, sy, sz, color) => { const p = local(theta, x, z); batch.add(p.x, y, p.z, sx, sy, sz, theta, color); };
+  const collideBox = (theta, x0, x1, z0, z1) => colliders.push([[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => { const p = local(theta, x, z); return world(p.x, p.z); }));
 
-  // Windows along a straight face of an arm block. `along` is the face's
-  // tangent axis, `normal` points outward in arm-local coordinates.
-  const facade = (theta, x0, z0, x1, z1, normal, floors, skip = () => false, from = 0) => {
-    const length = Math.hypot(x1 - x0, z1 - z0), count = Math.floor((length - 1.2) / 3.4);
-    const ux = (x1 - x0) / length, uz = (z1 - z0) / length;
-    const yaw = Math.atan2(-uz, ux);   // box width along the face
-    for (let floor = from; floor < floors; floor++) {
-      const y = floor * FLOOR + 1.95;
-      for (let i = 0; i < count; i++) {
-        const s = (length - count * 3.4) / 2 + 3.4 * (i + .5);
-        const cx = x0 + ux * s, cz = z0 + uz * s;
-        if (skip(cx, cz, floor)) continue;
-        const at = (d, along = 0) => local(theta, cx + normal[0] * d + ux * along, cz + normal[1] * d + uz * along);
-        let p = at(.04); frame.add(p.x, y, p.z, 1.95, 2.25, .14, theta + yaw);
-        p = at(.08); glass.add(p.x, y, p.z, 1.7, 2.0, .06, theta + yaw);
-        p = at(.1); frame.add(p.x, y + .3, p.z, 1.7, .06, .05, theta + yaw);
-        frame.add(p.x, y, p.z, .06, 2.0, .05, theta + yaw);
-        p = at(.18); cream.add(p.x, y + 1.32, p.z, 2.3, .26, .3, theta + yaw);          // lintel
-        cream.add(p.x, y - 1.15, p.z, 2.2, .12, .36, theta + yaw);                        // sill
-        // Brick pilasters between bays, the college's signature relief.
-        if (floor === from) for (const side of [-1.7, 1.7]) {
-          p = at(.16, side); brick.add(p.x, floors * FLOOR / 2, p.z, .55, floors * FLOOR, .32, theta + yaw);
+  // ---- arms: two-storey brick blocks; wings have tall pointed-arch windows below.
+  const archWindow = new THREE.ShapeGeometry(pointedArchShape(1.5, 3.0), 6);
+  const archTrim = new THREE.ExtrudeGeometry(archBand(1.86, 3.25, 1.5, 3.0), { depth: .08, bevelEnabled: false, curveSegments: 6 });
+  const archGlass = new MeshBatch(group, m.darkGlass, archWindow), archCream = new MeshBatch(group, m.cream, archTrim);
+  const facade = (theta, x0, z0, x1, z1, normal, floors, archedGround) => {
+    const length = Math.hypot(x1 - x0, z1 - z0), count = Math.floor((length - 1.4) / 3.6);
+    const ux = (x1 - x0) / length, uz = (z1 - z0) / length, yaw = Math.atan2(-uz, ux);
+    for (let i = 0; i < count; i++) {
+      const s = (length - count * 3.6) / 2 + 3.6 * (i + .5);
+      const at = (d, along = 0) => local(theta, x0 + ux * (s + along) + normal[0] * d, z0 + uz * (s + along) + normal[1] * d);
+      for (const side of [-1.8, 1.8]) { const p = at(.16, side); brick.add(p.x, floors * FLOOR / 2, p.z, .6, floors * FLOOR, .34, theta + yaw); }
+      for (let floor = 0; floor < floors; floor++) {
+        const base = floor * FLOOR;
+        if (floor === 0 && archedGround) {
+          // A tall pointed-arch window with a cream surround.
+          const p = at(.05), q = at(.1), o = local(theta, normal[0], normal[1]);
+          const faceYaw = Math.atan2(o.x, o.z);          // the shape faces +Z: turn it outward
+          archGlass.add(p.x, .45, p.z, 1, 1, 1, faceYaw); archCream.add(q.x, .4, q.z, 1, 1, 1, faceYaw);
+          continue;
         }
+        // Frame, then the pane 2 cm proud of it, then the mullion: no coplanar faces.
+        let p = at(.04); frame.add(p.x, base + 1.95, p.z, 1.9, 2.1, .14, theta + yaw);
+        p = at(.1); glass.add(p.x, base + 1.95, p.z, 1.66, 1.86, .06, theta + yaw);
+        p = at(.14); frame.add(p.x, base + 1.95, p.z, .06, 1.86, .05, theta + yaw);
+        p = at(.18); cream.add(p.x, base + 3.12, p.z, 2.3, .24, .3, theta + yaw); cream.add(p.x, base + .86, p.z, 2.2, .12, .36, theta + yaw);
       }
     }
   };
-
-  const block = (theta, b, height, { passage = false, windows = true } = {}) => {
+  const block = (theta, b, height, archedGround) => {
     const { x0, x1, z0, z1 } = b, w = x1 - x0, d = z1 - z0;
-    if (passage) {
-      const p = ARM.passage, ph = ARM.passageHeight;
-      box(brick, theta, (x0 + x1) / 2, height / 2, (z0 - p) / 2, w, height, -p - z0);
-      box(brick, theta, (x0 + x1) / 2, height / 2, (z1 + p) / 2, w, height, z1 - p);
-      box(brick, theta, (x0 + x1) / 2, (ph + height) / 2, 0, w, height - ph, p * 2);
-      collideBox(theta, x0, x1, z0, -p); collideBox(theta, x0, x1, p, z1);
-    } else {
-      box(brick, theta, (x0 + x1) / 2, height / 2, (z0 + z1) / 2, w, height, d);
-      collideBox(theta, x0, x1, z0, z1);
-    }
-    // Parapet with cream coping and roof deck.
+    box(brick, theta, (x0 + x1) / 2, height / 2, (z0 + z1) / 2, w, height, d);
+    collideBox(theta, x0, x1, z0, z1);
     box(roof, theta, (x0 + x1) / 2, height + .02, (z0 + z1) / 2, w - .4, .06, d - .4);
     for (const [cx, cz, sx, sz] of [[(x0 + x1) / 2, z0 + .15, w, .3], [(x0 + x1) / 2, z1 - .15, w, .3], [x0 + .15, (z0 + z1) / 2, .3, d], [x1 - .15, (z0 + z1) / 2, .3, d]]) {
-      box(brick, theta, cx, height + .5, cz, sx, 1, sz);
-      box(cream, theta, cx, height + 1.04, cz, sx + .12, .1, sz + .12);
+      box(brick, theta, cx, height + .45, cz, sx, .9, sz);
+      box(cream, theta, cx, height + .94, cz, sx + .14, .1, sz + .14);
     }
-    for (let f = 1; f < Math.round(height / FLOOR); f++) {
-      const y = f * FLOOR - .05;
-      box(cream, theta, (x0 + x1) / 2, y, z0 - .02, w + .14, .22, .14);
-      box(cream, theta, (x0 + x1) / 2, y, z1 + .02, w + .14, .22, .14);
-      for (const x of [x0 - .02, x1 + .02]) {
-        if (passage && y < ARM.passageHeight) {
-          box(cream, theta, x, y, (z0 - ARM.passage) / 2, .14, .22, -ARM.passage - z0);
-          box(cream, theta, x, y, (z1 + ARM.passage) / 2, .14, .22, z1 - ARM.passage);
-        } else box(cream, theta, x, y, (z0 + z1) / 2, .14, .22, d + .14);
-      }
-    }
-    if (!windows) return;
     const floors = Math.round(height / FLOOR);
-    const passageSkip = (cx, cz, floor) => passage && floor === 0 && Math.abs(cz) < ARM.passage + 1.2;
-    facade(theta, x0, z0, x1, z0, [0, -1], floors);
-    facade(theta, x0, z1, x1, z1, [0, 1], floors);
-    facade(theta, x1, z0, x1, z1, [1, 0], floors, passageSkip);
-    facade(theta, x0, z0, x0, z1, [-1, 0], floors, passageSkip);
-    // Rooftop plant: split AC condensers and water tanks.
-    for (let i = 0; i < 3; i++) box(ac, theta, x0 + 2.5 + i * 2.2, height + .45, z0 + 1.6, 1.2, .8, .6);
+    for (let f = 1; f < floors; f++) {
+      box(cream, theta, (x0 + x1) / 2, f * FLOOR - .05, z0 - .02, w + .14, .24, .14);
+      box(cream, theta, (x0 + x1) / 2, f * FLOOR - .05, z1 + .02, w + .14, .24, .14);
+      box(cream, theta, x0 - .02, f * FLOOR - .05, (z0 + z1) / 2, .14, .24, d + .14);
+      box(cream, theta, x1 + .02, f * FLOOR - .05, (z0 + z1) / 2, .14, .24, d + .14);
+    }
+    facade(theta, x0, z0, x1, z0, [0, -1], floors, archedGround);
+    facade(theta, x0, z1, x1, z1, [0, 1], floors, archedGround);
+    facade(theta, x1, z0, x1, z1, [1, 0], floors, archedGround);
+    facade(theta, x0, z0, x0, z1, [-1, 0], floors, false);
+    for (let i = 0; i < Math.max(1, Math.round(w / 7)); i++) box(ac, theta, x0 + 2.5 + i * 2.4, height + .45, z0 + 1.6, 1.2, .8, .6);
     box(tank, theta, x1 - 2.5, height + .6, z1 - 2.5, 1.5, 1.2, 1.5);
   };
-
-  arms.forEach((theta, k) => {
-    block(theta, ARM.inner, ARM.inner.floors * FLOOR);
-    block(theta, ARM.wing, ARM.wing.floors * FLOOR, { passage: true });
-    block(theta, ARM.annex, ARM.annex.floors * FLOOR + .6);
-    // Coffered ceiling and lights inside each passage.
-    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(ARM.wing.x1 - ARM.wing.x0, ARM.passage * 2), new THREE.MeshStandardMaterial({ map: cofferTexture(), roughness: .6 }));
-    ceiling.material.map.repeat.set((ARM.wing.x1 - ARM.wing.x0) / 2.6, ARM.passage * 2 / 2.6);
-    const c = local(theta, (ARM.wing.x0 + ARM.wing.x1) / 2, 0);
-    ceiling.position.set(c.x, ARM.passageHeight - .02, c.z); ceiling.rotation.set(Math.PI / 2, 0, -theta); group.add(ceiling);
-    box(white, theta, (ARM.wing.x0 + ARM.wing.x1) / 2, .04, 0, ARM.wing.x1 - ARM.wing.x0, .08, ARM.passage * 2);
-    // Segmental brick arch on both ends of the passage, with a cream panel above.
-    const arch = segmentalArch(ARM.passage * 2 + .3, 1.1, .55, .5);
-    for (const [x, flip] of [[ARM.wing.x1 + .2, 1], [ARM.wing.x0 - .2, -1]]) {
-      const mesh = new THREE.Mesh(arch.geometry, m.kufaBrick);
-      const p = local(theta, x, 0);
-      mesh.position.set(p.x, ARM.passageHeight - 1.1, p.z);
-      mesh.rotation.y = theta + Math.PI / 2 * flip; mesh.castShadow = true; group.add(mesh);
-      box(cream, theta, x + flip * .05, ARM.passageHeight + 1.25, 0, .3, 1.1, 8.4);
-    }
-    // Paths into the courtyard and out to the gardens.
-    box(cream, theta, ARM.wing.x1 + 6, .05, 0, 12, .1, 5.4);
-    if (k === MAIN_ARM) mainEntrance(theta);
+  arms.forEach(theta => {
+    block(theta, ARM.inner, ARM.inner.floors * FLOOR, false);
+    block(theta, ARM.wing, ARM.wing.floors * FLOOR, true);
+    block(theta, ARM.annex, ARM.annex.floors * FLOOR + .6, false);
+    // Roof light-well over each wing, visible on the imagery.
+    box(cream, theta, (ARM.wing.x0 + ARM.wing.x1) / 2, ARM.wing.floors * FLOOR + .5, -6, 14, .9, 2.2);
+    box(glass, theta, (ARM.wing.x0 + ARM.wing.x1) / 2, ARM.wing.floors * FLOOR + .97, -6, 13.6, .06, 1.8);
   });
 
-  function mainEntrance(theta) {
-    const x = ARM.wing.x1;
-    // The banner above the arch, as photographed: red Arabic name, blue English band.
-    const sign = plaqueMesh(collegeSign(spec.nameAr, spec.signEnglish || spec.name, spec.est), 10.5, 2.9);
-    let p = local(theta, x + .34, 0);
-    sign.position.set(p.x, ARM.passageHeight + 3.35, p.z); sign.rotation.y = theta + Math.PI / 2; group.add(sign);
-    box(white, theta, x + .26, ARM.passageHeight + 3.35, 0, .12, 3.15, 10.8);
-    for (const z of [-4.5, 4.5]) {
-      const e = local(theta, x + .42, z);
-      emblem(group, seal, m, e.x, ARM.passageHeight + 3.6, e.z, .72, theta + Math.PI / 2);
-    }
-    // Roof terrace railing with white pointed-arch balusters.
-    const railing = new MeshBatch(group, m.white, archRailGeometry());
-    for (let z = ARM.wing.z0 + .8; z < ARM.wing.z1 - .4; z += 1.05) {
-      p = local(theta, x - .15, z); railing.add(p.x, ARM.wing.floors * FLOOR + 1.65, p.z, 1, 1, 1, theta + Math.PI / 2);
-    }
-    railing.flush();
-    // Entrance lamps, forecourt paving, flag and name monument.
-    for (const side of [-1, 1]) {
-      box(white, theta, x + .3, 3.1, side * (ARM.passage + .8), .25, .5, .25);
-      p = local(theta, x + .45, side * (ARM.passage + .8));
-      const lamp = new THREE.Mesh(new THREE.SphereGeometry(.16, 10, 8), m.lampGlow); lamp.position.set(p.x, 2.75, p.z); group.add(lamp);
-    }
-    box(cream, theta, x + 9, .07, 0, 18, .14, 14);
-    p = local(theta, x + 2.5, ARM.wing.z0 + 4);
-    addFlag(group, flags, p.x, p.z, ARM.wing.floors * FLOOR + 6, 'iraq', m);
-    p = local(theta, x + 2.5, ARM.wing.z0 + 7);
-    addFlag(group, flags, p.x, p.z, ARM.wing.floors * FLOOR + 5, 'university', m);
-    // A stone name monument at the edge of the forecourt.
-    box(cream, theta, x + 16, .9, -8.5, .9, 1.8, 5.2);
-    const monument = plaqueMesh(signTexture([spec.nameAr, spec.monumentEnglish || spec.name], { width: 1536, height: 384, background: '#2b3a6b', color: '#f4efe0' }), 4.8, 1.25);
-    p = local(theta, x + 16.47, -8.5); monument.position.set(p.x, 1.05, p.z); monument.rotation.y = theta + Math.PI / 2; group.add(monument);
-    colliders.push([[x + 15.5, -11.1], [x + 16.5, -11.1], [x + 16.5, -5.9], [x + 15.5, -5.9]].map(([a, b]) => { const q = local(theta, a, b); return world(q.x, q.z); }));
+  // ---- the ring
+  const R = RING, step = Math.PI * 2 / R.bays;
+  const attached = (phi, halfWidth, radius) => arms.some(theta => Math.abs(Math.atan2(Math.sin(phi - theta), Math.cos(phi - theta))) < Math.asin(Math.min(1, halfWidth / radius)) + step * .5);
+  const entranceBay = angle => Math.round((angle * D) / step - .5);
+  const passages = new Map(ENTRANCES.map(e => [((entranceBay(e.angle) % R.bays) + R.bays) % R.bays, e]));
+  const faces = [
+    { r: R.outer, n: 1, chord: 2 * R.outer * Math.sin(step / 2), blocked: phi => attached(phi, Math.max(-ARM.wing.z0, ARM.wing.z1), R.outer) },
+    { r: R.inner, n: -1, chord: 2 * R.inner * Math.sin(step / 2), blocked: phi => attached(phi, -ARM.inner.z0, R.inner) },
+  ];
+  const galleryHeight = R.gallery - R.band, openHeight = 4.45;
+  for (const face of faces) {
+    face.open = face.chord - 1.0;
+    face.arches = new MeshBatch(group, m.kufaBrick, archPanel(face.chord + .03, galleryHeight, face.open, openHeight, .55));
+    face.trim = new MeshBatch(group, m.cream, new THREE.ExtrudeGeometry(archBand(face.open + .3, openHeight + .16, face.open, openHeight), { depth: .07, bevelEnabled: false, curveSegments: 8 }));
+    face.rail = new MeshBatch(group, new THREE.MeshStandardMaterial({ map: balustradeTexture(), alphaTest: .5, side: THREE.DoubleSide, roughness: .5 }), new THREE.PlaneGeometry(1, 1));
   }
+  for (let i = 0; i < R.bays; i++) {
+    const phi = (i + .5) * step, edge = i * step, yaw = phi + Math.PI / 2, d = dir(phi), e = dir(edge);
+    const passage = passages.get(i);
+    for (const face of faces) {
+      const { r, n, chord, open } = face, blocked = face.blocked(phi);
+      const at = (rr, a = d) => ({ x: a.x * rr, z: a.z * rr });
+      // Ground floor: pier at the bay edge, cream infill with a window or door, or a passage.
+      let p = at(r + n * .12, e); brick.add(p.x, R.ground / 2, p.z, .95, R.ground, .55, edge + Math.PI / 2);
+      if (!blocked) {
+        if (passage) {
+          p = at(r); cream.add(p.x, R.ground - .5, p.z, chord - .9, 1.0, .6, yaw);              // lintel
+        } else {
+          p = at(r - n * .08); infill.add(p.x, R.ground / 2, p.z, chord - .9, R.ground, .3, yaw);
+          p = at(r + n * .1);
+          if (i % 7 === 3) { dark.add(p.x, 1.2, p.z, 1.2, 2.4, .06, yaw); cream.add(p.x, 2.5, p.z, 1.6, .16, .12, yaw); }
+          else {
+            frame.add(p.x, 2.3, p.z, 1.7, 1.6, .1, yaw);
+            const g = at(r + n * .13); glass.add(g.x, 2.3, g.z, 1.5, 1.4, .06, yaw);
+            cream.add(p.x, 1.45, p.z, 1.9, .1, .2, yaw);
+          }
+        }
+        // Upper gallery: tall pointed arch with cream trim and a white balustrade.
+        p = at(r); face.arches.add(p.x, R.band, p.z, 1, 1, 1, yaw);
+        p = at(r + n * .3); face.trim.add(p.x, R.band, p.z, 1, 1, 1, yaw);
+        p = at(r); face.rail.add(p.x, R.band + .55, p.z, open, 1.1, 1, yaw);
+        white.add(p.x, R.band + 1.12, p.z, open, .08, .2, yaw);
+      } else {
+        p = at(r - n * .05); brick.add(p.x, (R.band + R.gallery) / 2, p.z, chord + .03, galleryHeight, .5, yaw);
+      }
+      // Parapet recesses: three small rectangular niches per bay.
+      for (const t of [-.3, 0, .3]) {
+        const a = phi + t * step, q = at(r + n * .02, dir(a));
+        recess.add(q.x, R.gallery + .62, q.z, .34, .55, .12, a + Math.PI / 2);
+      }
+    }
+    // Passage through the ring: side walls, ceiling and paving.
+    if (passage) {
+      for (const s of [-1, 1]) {
+        const a = phi + s * (step / 2 - .9 / 2 / R.outer), mid = at2(a, (R.inner + R.outer) / 2);
+        brick.add(mid.x, R.ground / 2, mid.z, .3, R.ground, R.outer - R.inner, a + Math.PI / 2);
+      }
+      const c = at2(phi, (R.inner + R.outer) / 2);
+      const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(R.outer - R.inner, faces[1].chord), passage.main
+        ? new THREE.MeshStandardMaterial({ map: cofferTexture(), roughness: .6 }) : m.cream);
+      if (passage.main) ceiling.material.map.repeat.set(1.6, 1.4);
+      ceiling.position.set(c.x, R.ground - 1.02, c.z); ceiling.rotation.set(Math.PI / 2, 0, -phi); group.add(ceiling);
+      cream.add(c.x, .03, c.z, faces[0].chord - .9, .06, R.outer - R.inner + 1, phi + Math.PI / 2);
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(.14, 10, 8), m.lampGlow); lamp.position.set(c.x, R.ground - 1.15, c.z); group.add(lamp);
+    }
+  }
+  function at2(a, r) { const d = dir(a); return { x: d.x * r, z: d.z * r }; }
+  for (const face of faces) { face.arches.flush(); face.trim.flush(); face.rail.flush(false); }
 
-  // ---- the circular arcade
-  const segments = 56, step = Math.PI * 2 / segments;
-  const attached = (phi, halfWidth, radius) => arms.some(theta => {
-    const d = Math.atan2(Math.sin(phi - theta), Math.cos(phi - theta));
-    return Math.abs(d) < Math.asin(Math.min(1, halfWidth / radius)) + step * .3;
-  });
-  const outerChord = 2 * RING.outer * Math.sin(step / 2), innerChord = 2 * RING.inner * Math.sin(step / 2);
-  const outerPanel = new MeshBatch(group, m.kufaBrick, archPanel(outerChord + .02, RING.arcade, outerChord - 1.0, RING.arcade - .9, .5));
-  const innerPanel = new MeshBatch(group, m.kufaBrick, archPanel(innerChord + .02, RING.arcade, innerChord - 1.0, RING.arcade - .9, .5));
-  const upperOuter = new MeshBatch(group, m.kufaBrick), upperGlass = new MeshBatch(group, m.darkGlass);
-  for (let i = 0; i < segments; i++) {
-    const phi = i * step + step / 2;
-    const yaw = phi + Math.PI / 2;
-    const dir = { x: Math.cos(phi), z: -Math.sin(phi) };
-    const wingBlocks = attached(phi, Math.max(-ARM.wing.z0, ARM.wing.z1) - 1, RING.outer);
-    const innerBlocks = attached(phi, -ARM.inner.z0, RING.inner);
-    const piers = [];
-    if (!wingBlocks) {
-      outerPanel.add(dir.x * (RING.outer - .25), 0, dir.z * (RING.outer - .25), 1, 1, 1, yaw);
-      piers.push(RING.outer - .25);
-    }
-    if (!innerBlocks) {
-      innerPanel.add(dir.x * (RING.inner + .25), 0, dir.z * (RING.inner + .25), 1, 1, 1, yaw);
-      piers.push(RING.inner + .25);
-    }
-    // Pier colliders at both ends of each arch.
-    for (const r of piers) for (const edge of [-1, 1]) {
-      const a = phi + edge * step / 2, c = { x: Math.cos(a) * r, z: -Math.sin(a) * r };
-      const corners = [[-.45, -.3], [.45, -.3], [.45, .3], [-.45, .3]].map(([u, v]) => ({
-        x: spec.center[0] + c.x + Math.cos(a + Math.PI / 2) * u + Math.cos(a) * v,
-        z: spec.center[1] + c.z - Math.sin(a + Math.PI / 2) * u - Math.sin(a) * v,
-      }));
-      colliders.push(corners);
-    }
-    // Upper corridor windows on both faces.
-    for (const [r, n] of [[RING.outer, 1], [RING.inner, -1]]) {
-      if ((n > 0 && wingBlocks) || (n < 0 && innerBlocks)) continue;
-      upperGlass.add(dir.x * (r + n * .08), RING.arcade + 2.05, dir.z * (r + n * .04), (r > 36 ? outerChord : innerChord) - 1.6, 1.7, .08, yaw);
-      upperOuter.add(dir.x * (r + n * .1), RING.arcade + 1.12, dir.z * (r + n * .1), (r > 36 ? outerChord : innerChord) - 1.2, .14, .3, yaw);
-    }
-  }
-  [outerPanel, innerPanel, upperOuter, upperGlass].forEach(b => b.flush());
-  // Ring body: upper corridor walls, slabs, parapet and coping.
-  const shell = (radius, y0, y1, material, side = THREE.FrontSide) => {
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, y1 - y0, 96, 1, true), side === THREE.BackSide ? material.clone() : material);
-    if (side === THREE.BackSide) mesh.material.side = THREE.BackSide;
+  // Ring body: band, slabs, parapet, coping (continuous circular shells).
+  const shell = (radius, y0, y1, material, inside = false) => {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, y1 - y0, 128, 1, true), inside ? material.clone() : material);
+    if (inside) mesh.material.side = THREE.BackSide;
     mesh.position.y = (y0 + y1) / 2; mesh.castShadow = mesh.receiveShadow = true; group.add(mesh); return mesh;
   };
-  shell(RING.outer, RING.arcade, RING.top + .8, m.kufaBrick);
-  shell(RING.inner, RING.arcade, RING.top + .8, m.kufaBrick, THREE.BackSide);
   const annulus = (y, inner, outer, material, down = false) => {
-    const mesh = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 96, 1), material);
+    const mesh = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 128, 1), material);
     mesh.rotation.x = down ? Math.PI / 2 : -Math.PI / 2; mesh.position.y = y; mesh.receiveShadow = true; group.add(mesh); return mesh;
   };
-  annulus(RING.arcade - .01, RING.inner, RING.outer, m.cream, true);           // arcade ceiling
-  annulus(RING.top + .05, RING.inner + .3, RING.outer - .3, m.roofDeck);
-  annulus(RING.top + .82, RING.inner, RING.inner + .32, m.cream);
-  annulus(RING.top + .82, RING.outer - .32, RING.outer, m.cream);
-  annulus(.03, RING.inner, RING.outer, m.plazaStone);
-  for (const [r, n] of [[RING.outer + .08, 1], [RING.inner - .08, -1]]) {
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(r, r, .28, 96, 1, true), m.cream);
-    if (n < 0) { band.material = m.cream.clone(); band.material.side = THREE.BackSide; }
-    band.position.y = RING.arcade + .05; group.add(band);
-  }
+  shell(R.outer + .12, R.ground, R.band, m.cream); shell(R.inner - .12, R.ground, R.band, m.cream, true);   // cream band
+  shell(R.outer + .02, R.gallery, R.top, m.kufaBrick); shell(R.inner - .02, R.gallery, R.top, m.kufaBrick, true);  // parapet
+  shell(R.outer + .1, R.top, R.top + .22, m.cream); shell(R.inner - .1, R.top, R.top + .22, m.cream, true);  // coping
+  annulus(R.top + .22, R.inner - .1, R.outer + .1, m.cream);
+  annulus(R.band + .01, R.inner, R.outer, m.plazaStone);                 // gallery floor
+  annulus(R.gallery - .01, R.inner, R.outer, m.cream, true);              // gallery ceiling
+  annulus(R.ground - .02, R.inner, R.outer, m.cream, true);               // passage soffit
+  // Ring colliders: solid sectors between the passages.
+  const openings = [...passages.keys()].sort((a, b) => a - b);
+  openings.forEach((bay, k) => {
+    const next = openings[(k + 1) % openings.length] + (k + 1 === openings.length ? R.bays : 0);
+    const a0 = (bay + 1) * step - .9 / R.outer / 2, a1 = next * step + .9 / R.outer / 2, pts = [];
+    for (let s = 0; s <= 24; s++) { const a = a0 + (a1 - a0) * s / 24, d = dir(a); pts.push(world(d.x * (R.outer + .3), d.z * (R.outer + .3))); }
+    for (let s = 24; s >= 0; s--) { const a = a0 + (a1 - a0) * s / 24, d = dir(a); pts.push(world(d.x * (R.inner - .3), d.z * (R.inner - .3))); }
+    colliders.push(pts);
+  });
 
-  // ---- courtyard: plaza, radial paths, lawns and trees
-  annulus(.02, 0, RING.inner, m.campusGrass);
-  const plaza = annulus(.05, 0, 11, m.plazaStone);
-  annulus(.06, 13, 15, m.plazaStone);
-  const fountain = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.4, .6, 32), m.cream); fountain.position.y = .3; group.add(fountain);
-  const water = new THREE.Mesh(new THREE.CircleGeometry(2.9, 32), m.water); water.rotation.x = -Math.PI / 2; water.position.y = .62; group.add(water);
-  colliders.push(Array.from({ length: 12 }, (_, i) => world(Math.cos(i / 12 * Math.PI * 2) * 3.4, Math.sin(i / 12 * Math.PI * 2) * 3.4)));
-  const trees = [];
-  for (const theta of arms) {
-    box(cream, theta + Math.PI / 4, 24, .07, 0, 20, .1, 3);
-    for (const [offset, r] of [[-.3, 24], [.3, 24], [0, 29]]) {
-      const a = theta + Math.PI / 4 + offset;
-      trees.push({ x: Math.cos(a) * r, z: -Math.sin(a) * r });
-    }
-    // Benches around the plaza.
-    for (const s of [-1, 1]) {
-      const a = theta + s * .35;
-      const p = { x: Math.cos(a) * 12, z: -Math.sin(a) * 12 };
-      cream.add(p.x, .45, p.z, 1.8, .12, .55, a + Math.PI / 2);
-      white.add(p.x, .22, p.z, 1.6, .44, .3, a + Math.PI / 2);
-    }
+  // ---- main entrance: sign, flag, path, planters and lamps
+  const main = ENTRANCES.find(e => e.main), mainBay = entranceBay(main.angle), mainPhi = (mainBay + .5) * step, md = dir(mainPhi);
+  const out = (r, t = 0) => ({ x: md.x * r - md.z * t, z: md.z * r + md.x * t });
+  const sign = plaqueMesh(facultySign(spec.nameAr, spec.signEnglish || spec.name, seal), 6.2, 1.46);
+  let p = out(R.outer + .42); sign.position.set(p.x, R.ground + .3, p.z); sign.rotation.y = Math.atan2(md.x, md.z); group.add(sign);
+  p = out(R.outer + .35); white.add(p.x, R.ground + .3, p.z, 6.4, 1.6, .08, mainPhi + Math.PI / 2);
+  p = out((R.inner + R.outer) / 2); addFlag(group, flags, p.x, p.z, 3.9, 'iraq', m, R.band);      // stands in the gallery arch
+  const second = ENTRANCES.find(e => e.sign), sd = dir((entranceBay(second.angle) + .5) * step);
+  const yellow = plaqueMesh(facultySign(spec.nameAr, spec.signEnglish || spec.name, seal, '#f2d35b', '#183a7a'), 5.2, 1.22);
+  yellow.position.set(sd.x * (R.outer + .42), R.ground + .3, sd.z * (R.outer + .42)); yellow.rotation.y = Math.atan2(sd.x, sd.z); group.add(yellow);
+  // Paved approach with low yellow-brick planter edges, shrubs and double-globe lamps.
+  const path = new MeshBatch(group, m.plazaStone), planters = new MeshBatch(group, m.kufaBrick), shrubs = new MeshBatch(group, m.hedge, new THREE.IcosahedronGeometry(1, 1));
+  for (let r = R.outer + .5; r < R.outer + 30; r += 2) {
+    p = out(r + 1); path.add(p.x, .05, p.z, 3.4, .1, 2.05, mainPhi + Math.PI / 2);
+    for (const t of [-2.3, 2.3]) { p = out(r + 1, t); planters.add(p.x, .22, p.z, .3, .44, 2.05, mainPhi + Math.PI / 2); }
+    if (r % 4 < 2) for (const t of [-3.4, 3.4]) { p = out(r + 1, t); shrubs.add(p.x, .42, p.z, .62, .5, .62); }
   }
-  [brick, cream, frame, glass, roof, white, ac, tank].forEach(b => b.flush());
-  group.userData = { flags, colliders, trees: trees.map(t => world(t.x, t.z)), plaza };
+  path.flush(false); planters.flush(); shrubs.flush();
+  // The stone name monument beside the approach.
+  p = out(R.outer + 14, -7);
+  const monumentBlock = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.8, .9), m.cream); monumentBlock.position.set(p.x, .9, p.z); monumentBlock.rotation.y = Math.atan2(md.x, md.z); monumentBlock.castShadow = true; group.add(monumentBlock);
+  const monument = plaqueMesh(signTexture([spec.nameAr, spec.monumentEnglish || spec.name], { width: 1536, height: 384, background: '#2b3a6b', color: '#f4efe0' }), 4.8, 1.25);
+  monument.position.set(p.x + md.x * .47, 1.05, p.z + md.z * .47); monument.rotation.y = Math.atan2(md.x, md.z); group.add(monument);
+  colliders.push(boxPoly(world(p.x, p.z), 5.3, 1.0, Math.atan2(md.x, md.z)));
+
+  // ---- the courtyard: paving, brick-edged garden beds, fountain plaza, lamps, benches
+  annulus(.025, 0, R.inner, m.plazaStone);
+  annulus(.04, 10.5, 12.5, m.cream);
+  const fountain = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.4, .6, 40), m.cream); fountain.position.y = .3; group.add(fountain);
+  const water = new THREE.Mesh(new THREE.CircleGeometry(2.9, 40), m.water); water.rotation.x = -Math.PI / 2; water.position.y = .62; group.add(water);
+  colliders.push(Array.from({ length: 12 }, (_, i) => world(Math.cos(i / 12 * Math.PI * 2) * 3.4, Math.sin(i / 12 * Math.PI * 2) * 3.4)));
+  const beds = new MeshBatch(group, m.campusGrass), bedEdges = new MeshBatch(group, m.kufaBrick);
+  const trees = [], lamps = [];
+  for (const theta of arms) for (const s of [-1, 1]) {
+    // A garden bed in each quarter between an arm and the plaza.
+    const a = theta + s * Math.PI / 4.6, c = dir(a), cx = c.x * 22, cz = c.z * 22, yaw = a + Math.PI / 2;
+    beds.add(cx, .12, cz, 9, .2, 6, yaw);
+    for (const [u, v, w, h] of [[0, -3.1, 9.4, .3], [0, 3.1, 9.4, .3], [-4.6, 0, .3, 6.2], [4.6, 0, .3, 6.2]]) {
+      const ox = Math.cos(yaw) * u + Math.sin(yaw) * v, oz = -Math.sin(yaw) * u + Math.cos(yaw) * v;
+      bedEdges.add(cx + ox, .2, cz + oz, w, .4, h, yaw);
+    }
+    trees.push(world(cx + c.x * 1.5, cz + c.z * 1.5));
+    lamps.push(dir(theta + s * Math.PI / 4));
+  }
+  beds.flush(false); bedEdges.flush();
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4 + Math.PI / 8, b = dir(a);
+    cream.add(b.x * 13.5, .45, b.z * 13.5, 1.8, .1, .55, a + Math.PI / 2);
+    white.add(b.x * 13.5, .22, b.z * 13.5, 1.6, .44, .3, a + Math.PI / 2);
+  }
+  const lampSpots = [...lamps.map(l => ({ x: l.x * 12.6, z: l.z * 12.6 })), ...[-6, 6].map(t => out(R.outer + 8, t)), ...[-6, 6].map(t => out(R.outer + 20, t))];
+  doubleGlobeLamps(group, lampSpots, m);
+  for (const l of lampSpots) colliders.push(boxPoly(world(l.x, l.z), .3, .3, 0));
+
+  [brick, cream, white, frame, glass, dark, roof, ac, tank, archGlass, archCream, infill, recess].forEach(b => b.flush());
+  // Where the teacher waits: on the approach, a few steps out from the main entrance.
+  const door = { ...world(out(R.outer + 3.5).x, out(R.outer + 3.5).z), facing: md };
+  group.userData = { flags, colliders, trees, entrance: { angle: mainPhi, point: world(out(R.outer + 30).x, out(R.outer + 30).z), door } };
   return group;
 }
 
-function archRailGeometry() {
-  // One white baluster bay of the roof railing: a pointed arch frame.
-  const outer = pointedArchShape(1.0, 1.1);
-  outer.holes.push(new THREE.Path(archPath(.72, .9).map(p => new THREE.Vector2(p.x, p.y + .05))));
-  const geometry = new THREE.ExtrudeGeometry(outer, { depth: .08, bevelEnabled: false, curveSegments: 6 });
-  geometry.translate(0, -.55, -.04);
-  return geometry;
+function boxPoly(c, w, d, yaw) {
+  const cs = Math.cos(yaw), sn = Math.sin(yaw);
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => ({ x: c.x + cs * u * w / 2 + sn * v * d / 2, z: c.z - sn * u * w / 2 + cs * v * d / 2 }));
+}
+
+/** Dark lamp posts with two white globes, as on the college lawns. */
+export function doubleGlobeLamps(group, spots, m) {
+  const poles = new MeshBatch(group, m.iron, new THREE.CylinderGeometry(.06, .1, 1, 10));
+  const arms = new MeshBatch(group, m.iron), globes = new MeshBatch(group, m.lampGlobe, new THREE.SphereGeometry(.22, 16, 12));
+  for (const p of spots) {
+    poles.add(p.x, 2, p.z, 1, 4, 1);
+    arms.add(p.x, 3.95, p.z, 1.0, .06, .06);
+    for (const s of [-.45, .45]) globes.add(p.x + s, 4.2, p.z, 1, 1, 1);
+  }
+  poles.flush(); arms.flush(); globes.flush(false);
 }
 
 // ------------------------------------------------------------- Main Gate
